@@ -1,0 +1,51 @@
+# Platform compatibility
+
+Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" means no official page confirming it was found. No client has been tested with LocalMind yet: the "Tested" column is filled in only after a real run.
+
+## Matrix
+
+| Client | Native Agent Skills | Install location | MCP (local stdio) | Local file access | Command invocation | Tested |
+|---|---|---|---|---|---|---|
+| Claude Code | Yes [1] | `~/.claude/skills/<name>/`, project `.claude/skills/`, plugins [1] | Yes | Yes | `/localmind` (skill as slash command) [1] | Not yet |
+| OpenAI Codex | Yes [2] | `$HOME/.agents/skills`, repo `.agents/skills` [2] | Yes (Codex config) | Yes | Explicit skill mention, implicit invocation via `agents/openai.yaml` policy [2] | Not yet |
+| ChatGPT (web/desktop) | Yes, skills inside plugins [3] | Via plugin packaging [3] | **Unverified** whether local stdio servers can be reached | No direct local access | Unverified | Not yet |
+| Grok (xAI) | **Not found** in official docs [4] | n/a | **Not found** in the page read [4] | No (consumer app) | n/a | Not yet |
+| Other MCP clients (Cursor, VS Code, Claude Desktop) | Varies by client | Client-specific | Usually yes | Through MCP | Client-specific | Not yet |
+| Anything with a shell | Manual: load SKILL.md as instructions | any | n/a | Yes | `localmind <command>` CLI | Not yet |
+
+## What this means for the design
+
+- **Portable everywhere:** the vault format, the `localmind` CLI and the stdio MCP server. These are the product.
+- **The skill follows the open standard only.** The frontmatter is limited to `name` and `description`, plus `license`, `compatibility` and `metadata` [5]. Client-specific extras (Claude's `disable-model-invocation`, Codex's `agents/openai.yaml`) sit next to it and nothing depends on them.
+- **Clients without local access** (likely ChatGPT on the web and Grok) can't reach a user's vault directly. The supported fallback is that the user runs `localmind ask … --format md` and pastes the evidence in. A remote HTTP transport would be a separate, opt-in, security-reviewed feature. It is **not** in v0.1.
+
+## Agent Skills spec constraints the skill must meet [5]
+
+- `name`: 1–64 characters, `[a-z0-9-]`, no leading, trailing or doubled hyphen, and it must match the directory name.
+- `description`: 1–1024 characters, saying what the skill does and when to use it.
+- `compatibility`: at most 500 characters if present.
+- SKILL.md under 500 lines and about 5k tokens. References kept one level deep.
+- Validator: `skills-ref validate` [5]. CI will also run a local validator in case `skills-ref` can't be installed.
+
+## MCP facts used in the design [6][7]
+
+- The current spec version is 2026-07-28. stdio and Streamable HTTP are the standard transports.
+- Tools can declare `outputSchema` and return `structuredContent`. They should also return the JSON as text.
+- Tool annotations: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. These are hints only. Clients treat them as untrusted, so LocalMind enforces confirmation on its own side as well.
+- The Python SDK (`mcp`, MIT, Python 3.11+) uses `from mcp.server import MCPServer`. Version 2.3.0 was installed for development.
+
+## Sources
+
+1. https://code.claude.com/docs/en/skills
+2. https://learn.chatgpt.com/docs/build-skills (redirected from developers.openai.com/codex/skills). Note: https://github.com/openai/skills is marked deprecated in favour of https://github.com/openai/plugins.
+3. https://developers.openai.com/plugins/concepts/skills
+4. https://docs.grok.com/docs/guides/tools/overview (redirected from docs.x.ai). It describes API tools and function calling. No MCP or Agent Skills support was found on the pages read.
+5. https://agentskills.io/specification
+6. https://modelcontextprotocol.io/specification/2026-07-28/server/tools, https://modelcontextprotocol.io/specification/2026-07-28/schema.md
+7. https://github.com/modelcontextprotocol/python-sdk
+
+## Open research items (to be closed before Phase 7)
+
+- ChatGPT: can a desktop or plugin connector reach a local stdio MCP server, or only remote ones?
+- Grok: do any xAI clients (API "remote MCP" tools, Grok desktop) support MCP?
+- `skills-ref`: is it installable from PyPI for CI?

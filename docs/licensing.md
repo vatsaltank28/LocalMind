@@ -1,0 +1,64 @@
+# Licensing decisions
+
+Status: **Phase 1, proposed.** Checked on 2026-12-17 against the packages installed in the development virtual environment (Windows, Python 3.13), using `pip-licenses` and the license files shipped inside each wheel.
+
+## Project licenses
+
+| Part | License |
+|---|---|
+| Source code, tests, scripts, skill files | Apache-2.0 |
+| Original documentation in `docs/` | CC-BY-4.0 (stated in `docs/LICENSE`) |
+| Contributions | Inbound = outbound under Apache-2.0 §5. No CLA. DCO sign-off (`git commit -s`) is requested. |
+
+## PDF backend decision
+
+| Library | License | Decision |
+|---|---|---|
+| pypdfium2 (+ bundled PDFium) | Apache-2.0 / BSD-3-Clause | **Default** |
+| pdfplumber → pdfminer.six | MIT | **Default** (tables, word positions, font sizes for headings) |
+| PyMuPDF | AGPL-3.0 or commercial | **Not used in v0.1.** If it is ever added as an optional extra, the docs must warn that installing it puts a deployment under the AGPL when the program is distributed or offered over a network. |
+
+## Core install: full transitive chain
+
+Everything that `pip install localmind` pulls in today:
+
+| Package | License | Notes |
+|---|---|---|
+| pydantic, pydantic_core, annotated-types, typing-inspection | MIT | |
+| typing_extensions | PSF-2.0 | |
+| typer, rich, markdown-it-py, mdurl | MIT | |
+| click | BSD-3-Clause | |
+| shellingham | ISC | |
+| Pygments | BSD-2-Clause | |
+| colorama (Windows only) | BSD-3-Clause | |
+| pypdfium2 | Apache-2.0 / BSD-3-Clause | **Bundles binaries.** See below. |
+| pdfplumber, pdfminer.six, charset-normalizer | MIT | |
+| cryptography | Apache-2.0 OR BSD-3-Clause | Pulled in by pdfminer.six. Its wheel bundles OpenSSL (Apache-2.0). |
+| cffi | MIT-0 | |
+| pycparser | BSD-3-Clause | |
+| python-docx, python-pptx, openpyxl, et_xmlfile | MIT | |
+| XlsxWriter | BSD-2-Clause | Pulled in by python-pptx |
+| lxml | BSD-3-Clause | The wheel bundles libxml2/libxslt (MIT) |
+| Pillow | MIT-CMU (HPND) | The wheel bundles libjpeg-turbo, libpng, zlib, libtiff, freetype, etc. (permissive) |
+
+**Binaries bundled in the pypdfium2 wheel** (license files are in `pypdfium2-*.dist-info/licenses/BUILD_LICENSES/`): PDFium (BSD-3), pdfium-binaries (MIT), abseil (Apache-2.0), AGG 2.3 (BSD-style), dragonbox (Apache-2.0 with LLVM exception / Boost), fast_float (MIT/Apache-2.0), FreeType (FTL), HarfBuzz (MIT), Highway (Apache-2.0/BSD-3), ICU (Unicode), Little CMS (MIT), libjpeg-turbo (IJG/BSD-3/zlib), OpenJPEG (BSD-2), libpng (libpng), libtiff (libtiff), simdutf (Apache-2.0/MIT), zlib (zlib). The **musl Linux** wheels also bundle libgcc/libstdc++ (GPL-3.0 **with the GCC Runtime Library Exception**, which allows this use). The scan found no GPL or AGPL code without an exception in the core chain.
+
+**Result: the core chain is compatible with distributing LocalMind under Apache-2.0.** Attribution is still required: the NOTICE and THIRD_PARTY_NOTICES files will list these packages, and LocalMind redistributes none of their files itself (pip installs them).
+
+## Optional extras
+
+| Extra | Packages | License | Notes |
+|---|---|---|---|
+| `mcp` | mcp, mcp-types (MIT), plus starlette, uvicorn, sse-starlette, httpx2/httpcore2, idna (BSD-3), python-multipart, opentelemetry-api (Apache-2.0), PyJWT, anyio, h11, jsonschema, referencing, rpds-py, attrs (MIT), pywin32 (PSF, Windows only) | All permissive | Checked from the installed environment |
+| `ocr` | pytesseract | Apache-2.0 | **To verify when installed.** The Tesseract engine (Apache-2.0) is a separate program the user installs. It is not bundled. |
+| `video` | faster-whisper, ctranslate2, onnxruntime, tokenizers, huggingface-hub | MIT / MIT / MIT / Apache-2.0 / Apache-2.0 (from upstream; **to verify when installed in Phase 10**) | Whisper model weights are MIT. They are downloaded on first use, so this is the one opt-in network step. |
+| — | FFmpeg | LGPL-2.1+, or GPL if built with GPL components | **Not bundled and not linked.** It's called as a separate program on the user's PATH, so LocalMind's license is not affected. The docs will say so. |
+| `semantic` | fastembed, onnxruntime, numpy | Apache-2.0 / MIT / BSD-3 (upstream; **to verify when installed**) | Each embedding model carries its own license. The default model will be chosen for a permissive license (to be recorded in the docs). |
+
+## Development-only tools (not shipped)
+
+pytest, pluggy, iniconfig (MIT), ruff (MIT), mypy, mypy_extensions, librt, ast_serialize (MIT), pathspec (**MPL-2.0**, a mypy dependency, file-level copyleft that is fine for development tooling we don't distribute), reportlab (BSD, used to build test PDFs), pip-licenses (MIT), pip-audit (Apache-2.0).
+
+## CI enforcement (Phase 8)
+
+A CI job installs the core and `[mcp]` extra in a clean environment and fails if `pip-licenses` reports any license outside an allow-list (MIT, BSD, Apache-2.0, ISC, PSF, MIT-CMU/HPND, MIT-0, Unlicense, Zlib). Exceptions must be added to the list and explained there.
