@@ -152,7 +152,7 @@ class CsvExtractor:
 
 class JsonExtractor:
     name = "json"
-    version = "1"
+    version = "2"
     file_type = "json"
     extensions: tuple[str, ...] = (".json",)
 
@@ -168,20 +168,19 @@ class JsonExtractor:
         out = Extracted(methods=["json"], metadata={"encoding": encoding, "max_depth": depth,
                                                      "top_level_type": type(data).__name__})
         _note_encoding(out, encoding)
-        groups: list[tuple[str, Any]]
-        if isinstance(data, dict):
-            groups = [(str(k), v) for k, v in data.items()]
-        elif isinstance(data, list):
-            groups = [(f"[{i}]", v) for i, v in enumerate(data)]
-        else:
-            groups = [("$", data)]
-        for key, value in groups:
-            lines: list[str] = []
-            _flatten(value, f"$.{key}" if not key.startswith("[") and key != "$" else f"${key}".replace("$$", "$"),
-                     lines)
-            for i in range(0, len(lines), JSON_LINES_PER_SECTION):
-                out.sections.append(Section(kind="text", text="\n".join(lines[i:i + JSON_LINES_PER_SECTION]),
-                                            method="json", ref=SourceRef(kind="section", heading_path=[key])))
+        records: list[tuple[str, str]] = []
+        _flatten(data, "$", records)
+        # One section per JSON container: its scalar members, each line carrying its own full path.
+        # The section's heading_path is the container's complete JSON path, e.g. "$.student.address".
+        i = 0
+        while i < len(records):
+            container = records[i][0]
+            j = i
+            while j < len(records) and records[j][0] == container and j - i < JSON_LINES_PER_SECTION:
+                j += 1
+            out.sections.append(Section(kind="text", text="\n".join(line for _, line in records[i:j]),
+                                        method="json", ref=SourceRef(kind="section", heading_path=[container])))
+            i = j
         return out
 
 
@@ -201,17 +200,25 @@ def _depth(data: Any, limit: int) -> int:
     return deepest
 
 
-def _flatten(value: Any, prefix: str, lines: list[str]) -> None:
-    stack: list[tuple[str, Any]] = [(prefix, value)]
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _member(path: str, key: str) -> str:
+    return f"{path}.{key}" if _IDENT.match(key) else f"{path}[{json.dumps(key, ensure_ascii=False)}]"
+
+
+def _flatten(value: Any, root: str, records: list[tuple[str, str]]) -> None:
+    """Depth-first, document order. Each record is (path of the containing object/array, "path = value")."""
+    stack: list[tuple[str, str, Any]] = [(root, root, value)]
     while stack:
-        path, node = stack.pop()
+        parent, path, node = stack.pop()
         if isinstance(node, dict):
             if not node:
-                lines.append(f"{path} = {{}}")
-            stack.extend(reversed([(f"{path}.{k}", v) for k, v in node.items()]))
+                records.append((parent, f"{path} = {{}}"))
+            stack.extend(reversed([(path, _member(path, str(k)), v) for k, v in node.items()]))
         elif isinstance(node, list):
             if not node:
-                lines.append(f"{path} = []")
-            stack.extend(reversed([(f"{path}[{i}]", v) for i, v in enumerate(node)]))
+                records.append((parent, f"{path} = []"))
+            stack.extend(reversed([(path, f"{path}[{i}]", v) for i, v in enumerate(node)]))
         else:
-            lines.append(f"{path} = {json.dumps(node, ensure_ascii=False)}")
+            records.append((parent, f"{path} = {json.dumps(node, ensure_ascii=False)}"))

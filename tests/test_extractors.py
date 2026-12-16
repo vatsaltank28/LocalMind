@@ -150,7 +150,22 @@ def test_json_flattened_paths(sample_json: Path):
     assert "$.server.host = \"localhost\"" in text
     assert "$.server.ports[1] = 443" in text
     assert "$.debug = false" in text
-    assert {tuple(s.ref.heading_path) for s in r.sections} == {("server",), ("debug",)}
+    paths = {s.ref.heading_path[0] for s in r.sections}
+    assert paths == {"$", "$.server", "$.server.ports"}
+
+
+def test_json_nested_values_keep_full_path(tmp_path: Path):
+    path = tmp_path / "student.json"
+    path.write_text('{"student": {"name": "Asha", "address": {"city": "Pune", "pin": "411001"}, '
+                    '"odd key": {"a b": 1}}}', encoding="utf-8")
+    r = extract_file(path)
+    city = next(s for s in r.sections if "city" in s.text)
+    assert city.ref.heading_path == ["$.student.address"]
+    assert '$.student.address.city = "Pune"' in city.text
+    assert city.ref.label() == "$.student.address"
+    odd = next(s for s in r.sections if "a b" in s.text)
+    assert odd.ref.heading_path == ['$.student["odd key"]']
+    assert '$.student["odd key"]["a b"] = 1' in odd.text
 
 
 # ----------------------------------------------------------------------------- Images

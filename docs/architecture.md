@@ -1,6 +1,6 @@
 # LocalMind architecture
 
-Status: **Phase 1 design. Proposed, awaiting approval.** Nothing in this document is implemented yet.
+Status: Phase 1 design, approved. Phases 2 (extraction) and 3 (vault) are implemented. Later sections describe planned work.
 
 ## Principles
 
@@ -54,33 +54,15 @@ Folders are created only when they contain working code.
 
 ## Vault
 
-The default location is `~/LocalMind`. It can be overridden with `LOCALMIND_HOME` or with `--home` on any command.
+Implemented in Phase 3. See [vault.md](vault.md) for the full layout, schema, migration strategy,
+concurrency model, deletion, backup and restore. Changes from the Phase 1 proposal:
 
-```
-LocalMind/
-  config.toml
-  vault.db                          SQLite: documents, versions, chunks, chunks_fts, collections, embeddings
-  documents/<doc_id>/
-      extracted.md                  full extraction with anchors (## Page 3, [00:12:05-00:12:40], Slide 4, Sheet1!A1:D9)
-      extracted.v<N>.md             earlier versions, kept when a document is reprocessed
-      summary.md
-      meta.json                     portable copy of the document record
-      assets/                       extracted images and keyframes
-  originals/                        only if keep_originals = true (default false: the source path and hash are recorded instead)
-  exports/  backups/  logs/
-```
-
-**Portability across Windows, Linux and macOS:**
-- Every path stored in the database is relative to the vault root and uses `/` separators.
-- Generated file names are restricted to `[a-z0-9._-]`. Windows reserved names (CON, NUL, …) are avoided, and names are at most 100 characters.
-- Text is stored as UTF-8 with `\n` line endings.
-- SQLite files are cross-platform. Backups are plain `.zip` files.
-
-**Document identity:**
-- `doc_id` is the first 16 hex characters of the file's SHA-256.
-- Adding identical bytes again is a no-op unless `--reprocess` is given. Reprocessing increments the `version` and records it in the `versions` table.
-
-**Per-document record:** id, original filename, source path, SHA-256, file type, size, collection, extraction method(s), created and processed timestamps (UTC ISO-8601), status (`ok | partial | failed`), warnings, paths to the extraction and summary, and version.
+- Document ids are random 16-hex-character strings rather than a hash prefix, so a document keeps its id
+  across versions and the same file can live in two collections. Content identity is the SHA-256 stored
+  on each version.
+- `vault.db` is the single source of truth. All Markdown and JSON under `documents/` and `collections/`
+  is generated from it and can be regenerated.
+- Every version is kept as `documents/<id>/versions/vN.md`. `extracted.md` is the current version.
 
 ## Source references (provenance)
 
