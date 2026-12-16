@@ -1,0 +1,7 @@
+LocalMind
+Copyright 2026 LocalMind contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+LocalMind does not bundle third-party code. Its dependencies are installed separately by the
+package manager and remain under their own licenses; see docs/licensing.md for the full list.

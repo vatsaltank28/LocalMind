@@ -15,7 +15,7 @@ venv/
 htmlcov/
 
 # Local LocalMind data: never commit a user's vault
-LocalMind/
+/LocalMind/
 *.lmvault.zip
 vault.db
 vault.db-*

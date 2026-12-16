@@ -1,0 +1,10 @@
+# Normalise text to LF in the repository on every OS.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.pdf binary
+*.png binary
+*.jpg binary
+*.docx binary
+*.pptx binary
+*.xlsx binary

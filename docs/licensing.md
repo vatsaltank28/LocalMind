@@ -20,7 +20,9 @@ Status: **Phase 1, proposed.** Checked on 2026-12-17 against the packages instal
 
 ## Core install: full transitive chain
 
-Everything that `pip install localmind` pulls in today:
+**Phase 2 re-check:** a clean virtual environment with only `localmind[ocr]` installed contains exactly: pydantic, pydantic_core, annotated-types, typing-inspection, typing_extensions, pypdfium2, pdfplumber, pdfminer.six, charset-normalizer, cryptography, cffi, pycparser, python-docx, python-pptx, XlsxWriter, lxml, openpyxl, et_xmlfile, Pillow, pytesseract and packaging. All are permissive. typer and rich will join the core in Phase 5 (CLI). They are listed below because they are already approved.
+
+The full list, including packages that later phases add:
 
 | Package | License | Notes |
 |---|---|---|
@@ -50,7 +52,7 @@ Everything that `pip install localmind` pulls in today:
 | Extra | Packages | License | Notes |
 |---|---|---|---|
 | `mcp` | mcp, mcp-types (MIT), plus starlette, uvicorn, sse-starlette, httpx2/httpcore2, idna (BSD-3), python-multipart, opentelemetry-api (Apache-2.0), PyJWT, anyio, h11, jsonschema, referencing, rpds-py, attrs (MIT), pywin32 (PSF, Windows only) | All permissive | Checked from the installed environment |
-| `ocr` | pytesseract | Apache-2.0 | **To verify when installed.** The Tesseract engine (Apache-2.0) is a separate program the user installs. It is not bundled. |
+| `ocr` | pytesseract 0.3.13 (+ packaging: Apache-2.0 OR BSD-2-Clause) | Apache-2.0 | **Verified in Phase 2** with a clean install. The Tesseract engine (Apache-2.0, tested with 5.4.0) is a separate program the user installs. It is not bundled. |
 | `video` | faster-whisper, ctranslate2, onnxruntime, tokenizers, huggingface-hub | MIT / MIT / MIT / Apache-2.0 / Apache-2.0 (from upstream; **to verify when installed in Phase 10**) | Whisper model weights are MIT. They are downloaded on first use, so this is the one opt-in network step. |
 | — | FFmpeg | LGPL-2.1+, or GPL if built with GPL components | **Not bundled and not linked.** It's called as a separate program on the user's PATH, so LocalMind's license is not affected. The docs will say so. |
 | `semantic` | fastembed, onnxruntime, numpy | Apache-2.0 / MIT / BSD-3 (upstream; **to verify when installed**) | Each embedding model carries its own license. The default model will be chosen for a permissive license (to be recorded in the docs). |

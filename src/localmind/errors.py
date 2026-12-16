@@ -1,0 +1,23 @@
+"""Exception types. Messages never include document content, only names, sizes and reasons."""
+
+from __future__ import annotations
+
+
+class LocalMindError(Exception):
+    """Base class for all LocalMind errors."""
+
+
+class UnsupportedFileTypeError(LocalMindError):
+    """The file's type is not supported by any extractor."""
+
+
+class FileTooLargeError(LocalMindError):
+    """The file exceeds a configured size limit."""
+
+
+class CorruptFileError(LocalMindError):
+    """The file could not be parsed (damaged, encrypted, or not what its extension claims)."""
+
+
+class DependencyMissingError(LocalMindError):
+    """An optional dependency needed for this operation is not installed."""

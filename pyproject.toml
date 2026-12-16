@@ -1,0 +1,76 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "localmind"
+version = "0.1.0.dev0"
+description = "Your files. Your memory. Any AI. Local-first file extraction and knowledge vault for AI agents."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "LocalMind contributors" }]
+keywords = ["ai", "agent-skills", "mcp", "ocr", "pdf", "local-first", "knowledge-base", "extraction"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Text Processing :: Indexing",
+]
+# Core: everything here is permissively licensed and works offline. See docs/licensing.md.
+dependencies = [
+  "pydantic>=2.6",
+  "pypdfium2>=4.28",
+  "pdfplumber>=0.11",
+  "python-docx>=1.1",
+  "python-pptx>=0.6.23",
+  "openpyxl>=3.1",
+  "Pillow>=10.3",
+  "charset-normalizer>=3.3",
+]
+
+[project.optional-dependencies]
+# OCR also needs the Tesseract program (not a Python package); see docs/installation.md.
+ocr = ["pytesseract>=0.3.10"]
+dev = [
+  "localmind[ocr]",
+  "pytest>=8",
+  "ruff>=0.5",
+  "mypy>=1.10",
+  "reportlab>=4.0",
+  "pip-licenses>=5",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/localmind"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
+ignore = ["S101", "S603", "S607"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "src"
+packages = ["localmind"]
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -ra"
+markers = ["ocr: needs the Tesseract program installed"]
