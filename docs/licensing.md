@@ -20,7 +20,9 @@ Status: **Phase 1, proposed.** Checked on 2026-12-17 against the packages instal
 
 ## Core install: full transitive chain
 
-**Phase 2 re-check:** a clean virtual environment with only `localmind[ocr]` installed contains exactly: pydantic, pydantic_core, annotated-types, typing-inspection, typing_extensions, pypdfium2, pdfplumber, pdfminer.six, charset-normalizer, cryptography, cffi, pycparser, python-docx, python-pptx, XlsxWriter, lxml, openpyxl, et_xmlfile, Pillow, pytesseract and packaging. All are permissive. typer and rich will join the core in Phase 5 (CLI). They are listed below because they are already approved.
+**Phase 2 re-check:** a clean virtual environment with only `localmind[ocr]` installed contains exactly: pydantic, pydantic_core, annotated-types, typing-inspection, typing_extensions, pypdfium2, pdfplumber, pdfminer.six, charset-normalizer, cryptography, cffi, pycparser, python-docx, python-pptx, XlsxWriter, lxml, openpyxl, et_xmlfile, Pillow, pytesseract and packaging. All are permissive.
+
+**Phase 5 re-check (CLI):** a clean virtual environment with only the built `localmind` wheel installed contains 28 packages. Compared with Phase 2 it adds typer 0.29 (MIT), rich (MIT), markdown-it-py (MIT), mdurl (MIT), Pygments (BSD-2-Clause), shellingham (ISC), annotated-doc (MIT) and colorama (BSD-3-Clause; pulled in by typer). **Click is not installed as a separate package:** typer 0.29 ships an adapted copy of Click 8.3.1 inside `typer/_click/`, together with Click's BSD-3-Clause licence file (Copyright 2014 Pallets). The core install takes about 115 MB in `site-packages` on Windows, most of it pypdfium2's PDFium binary and lxml.
 
 The full list, including packages that later phases add:
 
@@ -29,7 +31,7 @@ The full list, including packages that later phases add:
 | pydantic, pydantic_core, annotated-types, typing-inspection | MIT | |
 | typing_extensions | PSF-2.0 | |
 | typer, rich, markdown-it-py, mdurl | MIT | |
-| click | BSD-3-Clause | |
+| click (bundled inside typer as `typer/_click`) | BSD-3-Clause | Licence file shipped with typer. |
 | shellingham | ISC | |
 | Pygments | BSD-2-Clause | |
 | colorama (Windows only) | BSD-3-Clause | |

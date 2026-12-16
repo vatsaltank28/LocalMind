@@ -84,6 +84,56 @@ def ask(vault: Vault, question: str, options: RetrievalOptions | None = None, **
     return wider
 
 
+def compare(vault: Vault, topic: str, *, document_ids: list[str] | None = None,
+            options: RetrievalOptions | None = None, **overrides: Any) -> RetrievalResult:
+    """Evidence about one topic from several documents, so the calling AI can compare them.
+
+    With ``document_ids`` every named document is searched separately (each gets an equal share of the
+    token budget), and documents with no matching evidence are reported rather than silently left out.
+    Without them, the best-matching documents across the (optionally filtered) vault are used.
+    LocalMind does not do the comparison itself.
+    """
+    opts = (options or RetrievalOptions(mode="standard", apply_time_hints=True)).model_copy(update=overrides)
+    if not document_ids:
+        result = ask(vault, topic, opts)
+        if len(result.documents) < 2:
+            result.next_steps.append("Fewer than two documents matched; name documents with document_ids to compare.")
+        return result
+    ids = list(dict.fromkeys(document_ids))
+    known = {d.id: d for d in vault.list_documents()}
+    missing = [i for i in ids if i not in known]
+    if missing:
+        raise LocalMindError(f"unknown document id(s): {', '.join(missing)}")
+    total_tokens = opts.max_tokens or MODES[opts.mode].max_tokens
+    share = max(100, total_tokens // len(ids)) if total_tokens else None
+    parts = [ask(vault, topic, opts, document_ids=[i], max_documents=1, max_tokens=share) for i in ids]
+    first = parts[0]
+    docs = [d for p in parts for d in p.documents]
+    without = [known[i].filename + f" ({i})" for i, p in zip(ids, parts, strict=True) if not p.documents]
+    used = sum(p.budget.used_chars for p in parts)
+    merged = first.model_copy(deep=True)
+    merged.interpreted.filters = {**first.interpreted.filters, "document_ids": ids}
+    merged.documents = docs
+    merged.totals = Totals(
+        candidate_sections=sum(p.totals.candidate_sections for p in parts),
+        matching_documents=sum(p.totals.matching_documents for p in parts),
+        returned_documents=len(docs), returned_excerpts=sum(len(d.excerpts) for d in docs),
+        duplicates_suppressed=sum(p.totals.duplicates_suppressed for p in parts),
+        omitted_excerpts=sum(p.totals.omitted_excerpts for p in parts), omitted_documents=0)
+    merged.budget = Budget(mode=opts.mode, max_tokens=total_tokens, max_chars=opts.max_chars, used_chars=used,
+                           estimated_tokens=math.ceil(used / 4))
+    merged.limits_applied = list(dict.fromkeys(x for p in parts for x in p.limits_applied))
+    if share:
+        merged.limits_applied.insert(0, f"budget split evenly: ~{share} tokens per document")
+    merged.more_available = any(p.more_available for p in parts)
+    merged.next_steps = list(dict.fromkeys(x for p in parts if p.documents for x in p.next_steps
+                                           if "offset=" not in x))
+    merged.message = (f"No matching evidence in: {'; '.join(without)}." if without else None)
+    if not docs:
+        merged.message = "None of the named documents contain matching evidence."
+    return merged
+
+
 # ---------------------------------------------------------------------------------------------- internals
 
 
@@ -442,4 +492,4 @@ def render_markdown(result: RetrievalResult) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-__all__ = ["ask", "fold", "render_markdown", "search"]
+__all__ = ["ask", "compare", "fold", "render_markdown", "search"]

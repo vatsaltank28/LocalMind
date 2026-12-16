@@ -439,3 +439,9 @@ def test_vault_operations_make_no_network_calls(home: Path, sample_pdf, sample_d
         info = backup(v, tmp_path / "b.lmvault.zip")
         v.delete_document(doc, v.plan_delete(doc).confirm_token)
     restore(info.path, tmp_path / "r")
+
+
+def test_fresh_vault_passes_its_own_check(tmp_path: Path):
+    with Vault(tmp_path / "LM") as v:
+        report = v.check()
+    assert report.ok, report.problems

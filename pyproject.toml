@@ -33,10 +33,15 @@ dependencies = [
   "openpyxl>=3.1",
   "Pillow>=10.3",
   "charset-normalizer>=3.3",
+  "typer>=0.12",
+  "rich>=13.7",
 ]
 
+[project.scripts]
+localmind = "localmind.cli:main"
+
 [project.optional-dependencies]
-# OCR also needs the Tesseract program (not a Python package); see docs/installation.md.
+# OCR also needs the Tesseract program (not a Python package); see docs/supported-formats.md.
 ocr = ["pytesseract>=0.3.10"]
 # Optional semantic/hybrid search with a local embedding model (no external API). See docs/retrieval.md.
 semantic = ["fastembed>=0.5", "numpy>=1.26"]

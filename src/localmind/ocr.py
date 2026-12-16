@@ -52,7 +52,7 @@ def ocr_status() -> tuple[bool, str]:
     except ImportError:
         return False, "pytesseract is not installed (pip install 'localmind[ocr]')"
     if find_tesseract() is None:
-        return False, "the Tesseract program was not found (see docs/installation.md)"
+        return False, "the Tesseract program was not found (see docs/supported-formats.md, 'OCR setup')"
     return True, "ok"
 
 

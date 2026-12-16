@@ -1,6 +1,6 @@
 # LocalMind architecture
 
-Status: Phase 1 design, approved. Phases 2 (extraction), 3 (vault) and 4 (retrieval, see [retrieval.md](retrieval.md)) are implemented. Later sections describe planned work.
+Status: Phase 1 design, approved. Phases 2 (extraction), 3 (vault), 4 (retrieval, see [retrieval.md](retrieval.md)) and 5 (CLI, see [cli.md](cli.md)) are implemented. Later sections describe planned work.
 
 ## Principles
 

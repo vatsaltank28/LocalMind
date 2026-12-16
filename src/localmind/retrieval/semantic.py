@@ -46,6 +46,13 @@ def _embedder(vault: Vault, model: str, allow_download: bool) -> Any:
         raise DependencyMissingError(reason)
     from fastembed import TextEmbedding
 
+    try:  # fastembed logs a loud ERROR when a model is not cached; LocalMind reports that itself
+        from loguru import logger
+
+        logger.disable("fastembed")
+    except ImportError:  # pragma: no cover
+        pass
+
     # Models live in <vault>/models (not backed up) unless LOCALMIND_MODELS_DIR points elsewhere.
     cache = os.environ.get("LOCALMIND_MODELS_DIR") or str(vault.home / "models")
     key = (model, cache, allow_download)
@@ -56,8 +63,9 @@ def _embedder(vault: Vault, model: str, allow_download: bool) -> Any:
             if allow_download:
                 raise
             raise DependencyMissingError(
-                f"the embedding model {model} has not been downloaded yet; run the embedding index once with "
-                "allow_download=True (this is the only step that uses the network)"
+                f"the embedding model {model} has not been downloaded yet; build the embedding index once with "
+                "downloads allowed (CLI: localmind index --download; API: index_embeddings(vault, "
+                "allow_download=True)). That is the only step that uses the network"
             ) from exc
     return _models[key]
 

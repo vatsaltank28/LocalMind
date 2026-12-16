@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 from localmind.errors import LocalMindError
 from localmind.limits import Limits
 
-DEFAULT_CONFIG = """# LocalMind configuration. See docs/configuration.md.
+DEFAULT_CONFIG = """# LocalMind configuration. See docs/cli.md (localmind config).
 
 # Copy original files into the vault (originals/). Off by default: the vault stores the
 # original's path and SHA-256 instead of duplicating large files.

@@ -80,6 +80,8 @@ class Vault:
         self._conn = connect(self.layout.db)
         migrate(self._conn, self.layout.db, self.layout.backups)
         self._init_meta()
+        if not (self.layout.collections / self.settings.default_collection / "collection.json").exists():
+            self._write_collection_manifest(self.settings.default_collection)
         self.cache = ExtractionCache(self.layout.cache)
 
     # ------------------------------------------------------------------ lifecycle

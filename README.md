@@ -2,15 +2,30 @@
 
 **Your files. Your memory. Any AI.**
 
-> **Status: pre-alpha, under active development.** The extraction engine (Phase 2), the local
-> knowledge vault (Phase 3) and retrieval with output modes (Phase 4) are done. There is no CLI,
-> MCP server or Agent Skill yet. See [docs/architecture.md](docs/architecture.md)
-> for the plan.
+> **Status: pre-alpha, under active development.** The extraction engine, the local knowledge
+> vault, retrieval with output modes, and the `localmind` command line (Phases 2–5) are done.
+> There is no MCP server or Agent Skill yet, and LocalMind is not on PyPI yet. See
+> [docs/architecture.md](docs/architecture.md) for the plan.
+
+## Quick start (about two minutes)
+
+```bash
+git clone <repository> localmind && cd localmind
+python -m venv .venv && .venv\Scripts\activate     # macOS/Linux: source .venv/bin/activate
+pip install .
+localmind init
+localmind extract "D:\Notes\networking.pdf"         # or a folder: localmind extract ./college -r
+localmind ask "What did I save about TCP?"
+```
+
+Other everyday commands are `localmind search`, `library`, `collections`, `compare`, `backup`,
+`restore`, `export`, `delete` and `status`. Add `--format json` for scripts and AI agents. See
+[docs/cli.md](docs/cli.md).
 
 LocalMind extracts text, tables and metadata from your files on your own machine, keeping a
 source reference (page, slide, cell or line) on every piece it extracts.
 
-## What works today
+## Python API
 
 ```python
 from localmind import extract_file
