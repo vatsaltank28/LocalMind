@@ -38,6 +38,8 @@ dependencies = [
 [project.optional-dependencies]
 # OCR also needs the Tesseract program (not a Python package); see docs/installation.md.
 ocr = ["pytesseract>=0.3.10"]
+# Optional semantic/hybrid search with a local embedding model (no external API). See docs/retrieval.md.
+semantic = ["fastembed>=0.5", "numpy>=1.26"]
 dev = [
   "localmind[ocr]",
   "pytest>=8",

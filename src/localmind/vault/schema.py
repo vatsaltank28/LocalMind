@@ -113,8 +113,26 @@ def _v1(conn: sqlite3.Connection) -> None:
     run_script(conn, _V1)
 
 
+_V2 = """
+CREATE TABLE embeddings (
+    chunk_id INTEGER NOT NULL REFERENCES chunks(id) ON DELETE CASCADE,
+    model    TEXT NOT NULL,                          -- embedding model name, e.g. BAAI/bge-small-en-v1.5
+    dim      INTEGER NOT NULL,
+    vector   BLOB NOT NULL,                          -- little-endian float32, L2-normalised
+    PRIMARY KEY (chunk_id, model)
+);
+CREATE INDEX embeddings_model ON embeddings(model);
+CREATE INDEX versions_imported ON versions(imported_at);
+"""
+
+
+def _v2(conn: sqlite3.Connection) -> None:
+    """Optional semantic search: locally computed embeddings (Phase 4)."""
+    run_script(conn, _V2)
+
+
 # Append new migrations here; never edit a released one.
-MIGRATIONS: list[Migration] = [_v1]
+MIGRATIONS: list[Migration] = [_v1, _v2]
 
 
 def latest_version() -> int:

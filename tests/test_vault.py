@@ -375,13 +375,14 @@ def test_migration_upgrades_old_vault_with_backup(home: Path, sample_md: Path, m
     def v2(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE documents ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
 
+    before = schema_mod.latest_version()
     monkeypatch.setattr(schema_mod, "MIGRATIONS", [*schema_mod.MIGRATIONS, v2])
     with Vault(home) as v:
-        assert v.status().schema_version == 2
+        assert v.status().schema_version == before + 1
         assert v.search("installer")  # data preserved
         cols = {r[1] for r in v._conn.execute("PRAGMA table_info(documents)")}
         assert "tags" in cols
-    assert list((home / "backups").glob("pre-migration-v1-to-v2-*.db"))
+    assert list((home / "backups").glob(f"pre-migration-v{before}-to-v{before + 1}-*.db"))
 
 
 def test_newer_vault_is_refused(home: Path):

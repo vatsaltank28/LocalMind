@@ -2,8 +2,9 @@
 
 **Your files. Your memory. Any AI.**
 
-> **Status: pre-alpha, under active development.** The extraction engine (Phase 2) and the local
-> knowledge vault (Phase 3) are done. There is no CLI, MCP server or Agent Skill yet. See [docs/architecture.md](docs/architecture.md)
+> **Status: pre-alpha, under active development.** The extraction engine (Phase 2), the local
+> knowledge vault (Phase 3) and retrieval with output modes (Phase 4) are done. There is no CLI,
+> MCP server or Agent Skill yet. See [docs/architecture.md](docs/architecture.md)
 > for the plan.
 
 LocalMind extracts text, tables and metadata from your files on your own machine, keeping a
@@ -41,6 +42,20 @@ with Vault() as vault:                      # ~/LocalMind, or $LOCALMIND_HOME
 ```
 
 See [docs/vault.md](docs/vault.md).
+
+## Asking what you already know
+
+```python
+from localmind.retrieval import ask, render_markdown
+
+with Vault() as vault:
+    result = ask(vault, "What did I save about TCP congestion control?")   # compact evidence, ~900 tokens max
+    print(render_markdown(result))   # verbatim excerpts with page/slide/cell references
+```
+
+There are four output modes (`compact`, `standard`, `detailed`, `full`), with token budgets, duplicate
+suppression and grouping by document. Semantic and hybrid search are optional and run on a local
+embedding model. See [docs/retrieval.md](docs/retrieval.md).
 
 ## License
 
