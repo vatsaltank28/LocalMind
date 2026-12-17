@@ -322,7 +322,9 @@ def test_closed_pipe_exits_quietly(tmp_path: Path):
     assert p.stdout is not None
     p.stdout.read(10)
     p.stdout.close()  # like `localmind --help | head -1`
-    _, err = p.communicate(timeout=60)
+    assert p.stderr is not None
+    err = p.stderr.read()  # not communicate(): on Windows it would start a reader thread on the closed stdout
+    p.wait(timeout=60)
     assert b"Unexpected error" not in err and b"Traceback" not in err
 
 
