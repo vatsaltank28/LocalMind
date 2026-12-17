@@ -8,6 +8,26 @@ Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" 
 
 These runs show the skill works in that setup; they don't measure answer quality in general. No other client has run it.
 
+**Official Agent Skills reference validation:**
+- Validator: `skills-ref` 0.1.0
+- Source: github.com/agentskills/agentskills (the validator linked from the specification)
+- Reference repository commit: `83021e2`
+- Installation: isolated Python virtual environment (`pip install ./skills-ref` from the clone)
+- Target: `skills/localmind/`
+- Result: `Valid skill: …\skills\localmind`
+- Exit code: 0
+- Metadata independently inspected with `skills-ref read-properties`: name, description, license, compatibility and metadata were read exactly as written.
+
+The reference validator accepted the skill without corrections. This verifies specification compliance. It does not establish compatibility with any particular AI platform.
+
+To reproduce:
+
+```bash
+git clone https://github.com/agentskills/agentskills
+python -m venv venv && venv/Scripts/python -m pip install ./agentskills/skills-ref   # macOS/Linux: venv/bin/
+venv/Scripts/skills-ref validate skills/localmind
+```
+
 **Phase 6 status:** the LocalMind MCP server (`localmind serve`, stdio) has been tested **only with the official MCP Python SDK client** (`mcp` 2.3.0, protocol version 2025-11-25), from the source tree and from a clean wheel install. No host application below has been tested with it yet. See [mcp.md](mcp.md).
 
 ## Matrix
