@@ -1,0 +1,289 @@
+{
+  "comment": "Reviewed dependency licences. See tools/license_audit.py and docs/licensing.md. Add a package only after reviewing its licence.",
+  "allowed": [
+    "MIT",
+    "MIT-0",
+    "MIT-CMU",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "Apache-2.0",
+    "ISC",
+    "PSF-2.0",
+    "HPND",
+    "Zlib",
+    "CC0-1.0",
+    "MPL-2.0"
+  ],
+  "allowed_notes": {
+    "MPL-2.0": "Weak, file-level copyleft. Approved only for unmodified use as a dependency (certifi, pathspec, tqdm); modifying those files would require publishing the changes under MPL-2.0."
+  },
+  "self": [
+    "localmind"
+  ],
+  "packages": {
+    "annotated-doc": {
+      "license": "MIT"
+    },
+    "annotated-types": {
+      "license": "MIT"
+    },
+    "anyio": {
+      "license": "MIT"
+    },
+    "ast-serialize": {
+      "license": "MIT"
+    },
+    "attrs": {
+      "license": "MIT"
+    },
+    "build": {
+      "license": "MIT"
+    },
+    "certifi": {
+      "license": "MPL-2.0"
+    },
+    "cffi": {
+      "license": "MIT-0"
+    },
+    "charset-normalizer": {
+      "license": "MIT"
+    },
+    "click": {
+      "license": "BSD-3-Clause"
+    },
+    "colorama": {
+      "license": "BSD-3-Clause"
+    },
+    "cryptography": {
+      "license": "Apache-2.0 OR BSD-3-Clause"
+    },
+    "et-xmlfile": {
+      "license": "MIT"
+    },
+    "fastembed": {
+      "license": "Apache-2.0"
+    },
+    "filelock": {
+      "license": "MIT"
+    },
+    "flatbuffers": {
+      "license": "Apache-2.0"
+    },
+    "fsspec": {
+      "license": "BSD-3-Clause"
+    },
+    "h11": {
+      "license": "MIT"
+    },
+    "hf-xet": {
+      "license": "Apache-2.0"
+    },
+    "httpcore2": {
+      "license": "BSD-3-Clause"
+    },
+    "httpx2": {
+      "license": "BSD-3-Clause"
+    },
+    "huggingface-hub": {
+      "license": "Apache-2.0"
+    },
+    "idna": {
+      "license": "BSD-3-Clause"
+    },
+    "iniconfig": {
+      "license": "MIT"
+    },
+    "jsonschema": {
+      "license": "MIT"
+    },
+    "jsonschema-specifications": {
+      "license": "MIT"
+    },
+    "librt": {
+      "license": "MIT"
+    },
+    "loguru": {
+      "license": "MIT"
+    },
+    "lxml": {
+      "license": "BSD-3-Clause"
+    },
+    "markdown-it-py": {
+      "license": "MIT"
+    },
+    "mcp": {
+      "license": "MIT"
+    },
+    "mcp-types": {
+      "license": "MIT"
+    },
+    "mdurl": {
+      "license": "MIT"
+    },
+    "mmh3": {
+      "license": "MIT"
+    },
+    "mypy": {
+      "license": "MIT"
+    },
+    "mypy-extensions": {
+      "license": "MIT"
+    },
+    "numpy": {
+      "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+    },
+    "onnxruntime": {
+      "license": "MIT"
+    },
+    "openpyxl": {
+      "license": "MIT"
+    },
+    "opentelemetry-api": {
+      "license": "Apache-2.0"
+    },
+    "packaging": {
+      "license": "Apache-2.0 OR BSD-2-Clause"
+    },
+    "pathspec": {
+      "license": "MPL-2.0"
+    },
+    "pdfminer-six": {
+      "license": "MIT"
+    },
+    "pdfplumber": {
+      "license": "MIT"
+    },
+    "pillow": {
+      "license": "MIT-CMU"
+    },
+    "pip": {
+      "license": "MIT"
+    },
+    "pip-licenses": {
+      "license": "MIT"
+    },
+    "pluggy": {
+      "license": "MIT"
+    },
+    "prettytable": {
+      "license": "BSD-3-Clause"
+    },
+    "protobuf": {
+      "license": "BSD-3-Clause"
+    },
+    "py-rust-stemmers": {
+      "license": "MIT",
+      "manual_review": true,
+      "note": "No licence in metadata; the shipped dist-info/licenses/LICENSE is the MIT License (qdrant, 2024)."
+    },
+    "pycparser": {
+      "license": "BSD-3-Clause"
+    },
+    "pydantic": {
+      "license": "MIT"
+    },
+    "pydantic-core": {
+      "license": "MIT"
+    },
+    "pygments": {
+      "license": "BSD-2-Clause"
+    },
+    "pyjwt": {
+      "license": "MIT"
+    },
+    "pypdfium2": {
+      "license": "BSD-3-Clause AND Apache-2.0",
+      "manual_review": true,
+      "note": "Metadata says 'BSD-3-Clause, Apache-2.0, dependency licenses'. Bundled PDFium and libraries reviewed in docs/licensing.md (Phase 1/2); musl-only libgcc/libstdc++ are GPL-3.0 with the GCC Runtime Library Exception."
+    },
+    "pyproject-hooks": {
+      "license": "MIT"
+    },
+    "pytesseract": {
+      "license": "Apache-2.0"
+    },
+    "pytest": {
+      "license": "MIT"
+    },
+    "python-docx": {
+      "license": "MIT"
+    },
+    "python-multipart": {
+      "license": "Apache-2.0"
+    },
+    "python-pptx": {
+      "license": "MIT"
+    },
+    "pywin32": {
+      "license": "PSF-2.0"
+    },
+    "pyyaml": {
+      "license": "MIT"
+    },
+    "referencing": {
+      "license": "MIT"
+    },
+    "reportlab": {
+      "license": "BSD-3-Clause"
+    },
+    "requests": {
+      "license": "Apache-2.0"
+    },
+    "rich": {
+      "license": "MIT"
+    },
+    "rpds-py": {
+      "license": "MIT"
+    },
+    "ruff": {
+      "license": "MIT"
+    },
+    "setuptools": {
+      "license": "MIT",
+      "note": "Present in Python 3.11 virtual environments by default."
+    },
+    "shellingham": {
+      "license": "ISC"
+    },
+    "sse-starlette": {
+      "license": "BSD-3-Clause"
+    },
+    "starlette": {
+      "license": "BSD-3-Clause"
+    },
+    "tokenizers": {
+      "license": "Apache-2.0"
+    },
+    "tqdm": {
+      "license": "MPL-2.0 AND MIT"
+    },
+    "truststore": {
+      "license": "MIT"
+    },
+    "typer": {
+      "license": "MIT"
+    },
+    "typing-extensions": {
+      "license": "PSF-2.0"
+    },
+    "typing-inspection": {
+      "license": "MIT"
+    },
+    "urllib3": {
+      "license": "MIT"
+    },
+    "uvicorn": {
+      "license": "BSD-3-Clause"
+    },
+    "wcwidth": {
+      "license": "MIT"
+    },
+    "win32-setctime": {
+      "license": "MIT"
+    },
+    "xlsxwriter": {
+      "license": "BSD-2-Clause"
+    }
+  }
+}

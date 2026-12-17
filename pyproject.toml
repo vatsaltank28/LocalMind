@@ -67,7 +67,7 @@ packages = ["src/localmind"]
 "skills/localmind" = "localmind/_skill/localmind"
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "skills", "tests", "docs", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
+include = ["src", "skills", "tests", "tools", "docs", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
 
 [tool.ruff]
 line-length = 120

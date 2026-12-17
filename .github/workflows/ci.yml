@@ -1,0 +1,156 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: CI only reads the repository. No job needs write access or secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  HF_HUB_OFFLINE: "1"   # never download embedding models in CI
+  # Official Agent Skills reference validator (github.com/agentskills/agentskills), pinned.
+  SKILLS_REF_COMMIT: 83021e2be457a9b6679148719c1f6074f0ad975e
+
+jobs:
+  lint:
+    name: Lint, types, licences (dev environment)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check src tests tools
+      - run: mypy && mypy tools
+      - name: Licence audit (development environment)
+        run: python tools/license_audit.py
+
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]   # macos-latest = Apple Silicon (ARM64)
+        python: ["3.11", "3.12", "3.13"]
+        experimental: [false]
+        include:
+          - os: macos-15-intel   # Intel macOS: checked if the runner exists, never blocks
+            python: "3.13"
+            experimental: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install Tesseract (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - name: Install Tesseract (macOS)
+        if: runner.os == 'macOS'
+        run: brew install tesseract
+      - name: Install Tesseract (Windows)
+        if: runner.os == 'Windows'
+        run: choco install tesseract -y --no-progress
+      # The semantic extra is left out on purpose: its tests would download a model. They skip, and -rs shows why.
+      - run: python -m pip install -e ".[dev]"
+      - name: Report optional features
+        shell: python
+        run: |
+          from localmind import ocr
+          ok, why = ocr.ocr_status()
+          print("OCR available:", ok, "" if ok else f"- {why}")
+      - name: Tests (skips are listed with their reasons)
+        run: python -m pytest -rs -p no:cacheprovider
+
+  skill:
+    name: Official Agent Skills validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install skills-ref (isolated venv, pinned commit)
+        run: |
+          git clone --quiet https://github.com/agentskills/agentskills "$RUNNER_TEMP/agentskills"
+          git -C "$RUNNER_TEMP/agentskills" checkout --quiet "$SKILLS_REF_COMMIT"
+          python -m venv "$RUNNER_TEMP/skills-ref-venv"
+          "$RUNNER_TEMP/skills-ref-venv/bin/python" -m pip install --quiet "$RUNNER_TEMP/agentskills/skills-ref"
+      - name: Validate skills/localmind
+        run: |
+          "$RUNNER_TEMP/skills-ref-venv/bin/skills-ref" validate skills/localmind
+          "$RUNNER_TEMP/skills-ref-venv/bin/skills-ref" read-properties skills/localmind
+
+  package:
+    name: Build and clean-install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build wheel and source archive
+        run: |
+          python -m pip install --quiet build
+          python -m build --outdir dist .
+          ls -l dist
+      - name: Clean installs - licence audit and smoke test for each extra
+        run: |
+          set -euo pipefail
+          wheel=$(ls dist/*.whl)
+          sdist=$(ls dist/*.tar.gz)
+          uri=$(python -c "import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())" "$wheel")
+          bin=bin; [ "$RUNNER_OS" = "Windows" ] && bin=Scripts
+          check() {  # name, pip spec, smoke-test flag
+            echo "::group::$1"
+            python -m venv "$RUNNER_TEMP/v-$1"
+            py="$RUNNER_TEMP/v-$1/$bin/python"
+            "$py" -m pip install --quiet "$2"
+            "$py" tools/license_audit.py
+            "$py" tools/smoke_test.py $3
+            echo "::endgroup::"
+          }
+          check core "$wheel" --expect-no-mcp
+          check ocr "localmind[ocr] @ $uri" ""
+          check semantic "localmind[semantic] @ $uri" ""
+          check mcp "localmind[mcp] @ $uri" --expect-mcp
+          check sdist "$sdist" --expect-no-mcp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          name: dist
+          path: dist/
+          retention-days: 14

@@ -67,3 +67,35 @@ pytest, pluggy, iniconfig (MIT), ruff (MIT), mypy, mypy_extensions, librt, ast_s
 ## CI enforcement (Phase 8)
 
 A CI job installs the core and `[mcp]` extra in a clean environment and fails if `pip-licenses` reports any license outside an allow-list (MIT, BSD, Apache-2.0, ISC, PSF, MIT-CMU/HPND, MIT-0, Unlicense, Zlib). Exceptions must be added to the list and explained there.
+
+## Automated licence audit (Phase 8.1)
+
+`tools/license_audit.py` checks every installed distribution against `tools/license-policy.json`. It uses only
+the standard library, so CI runs it inside each clean install: core, `ocr`, `semantic`, `mcp`, the source
+archive, and the development environment.
+
+**Policy:**
+- `allowed` is the approved licence list: MIT, MIT-0, MIT-CMU, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0,
+  ISC, PSF-2.0, HPND, Zlib, CC0-1.0 and MPL-2.0.
+- **MPL-2.0** is weak, file-level copyleft. It is approved only for unmodified use as a dependency (certifi,
+  pathspec, tqdm).
+- `packages` is the reviewed inventory: 86 packages, each with its reviewed licence.
+
+**The audit fails** (and nothing is approved automatically) when a package:
+- is not in the inventory;
+- has a reviewed licence outside the approved list;
+- declares a licence different from the reviewed one;
+- declares no recognisable licence and was not reviewed by hand.
+
+**Reviewed by hand** (each with a note in the policy file):
+- `pypdfium2`: its metadata lists "BSD-3-Clause, Apache-2.0, dependency licenses"; the bundled binaries are
+  reviewed above.
+- `py-rust-stemmers`: its metadata has no licence field; the licence file it ships is MIT.
+
+**Verified on Windows (Python 3.13):** all six environments pass. Three deliberately broken policies each
+fail with exit code 1: a package removed, a licence changed to GPL-3.0-only, and a manual review removed.
+
+**Not yet verified:** Linux and macOS may install packages that Windows does not (and Windows installs
+`pywin32`, `colorama` and `win32-setctime`, which they do not). Any such package fails the audit until it is
+reviewed.
+

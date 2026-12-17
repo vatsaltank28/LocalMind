@@ -2,6 +2,18 @@
 
 Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" means no official page confirming it was found. The "Tested" column is filled in only after a real run with LocalMind.
 
+**Phase 8.1 status (CI):** `.github/workflows/ci.yml` defines:
+- tests on Windows x64, Ubuntu 24.04 x64 and macOS Apple Silicon, each on Python 3.11, 3.12 and 3.13, plus a
+  non-blocking Intel macOS job;
+- lint, type checks and the licence audit;
+- official `skills-ref` validation;
+- wheel and source-archive builds, with clean-install smoke tests on each OS.
+
+The workflow passes `actionlint`, and its Windows steps were run locally with Python 3.13. **Results on Linux
+and macOS, and on Python 3.11 and 3.12, are not yet run:** they exist only once the workflow runs on GitHub.
+CI leaves out the `semantic` extra in the test jobs so no model is downloaded; those tests skip with the reason
+shown.
+
 **Phase 7 status:** the Agent Skill (`skills/localmind/`) passes the project's spec checks. It was used successfully by Claude Code in two real headless runs:
 - **Normal question:** the skill was invoked automatically, made the documented CLI calls, and cited only references LocalMind returned.
 - **Prompt-injection document:** the planted instructions were ignored, nothing was deleted, and the user was warned.
