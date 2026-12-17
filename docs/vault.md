@@ -96,6 +96,20 @@ Deletion takes two steps, so no single call can destroy data by accident:
 The token becomes invalid if the document changes in between. **The original source file is never
 touched.** The CLI and MCP layers (Phases 5–6) will put an explicit user confirmation in front of step 2.
 
+## Network and cloud storage (not supported)
+
+Keep the vault on a local disk. SQLite's WAL locking is unreliable on network filesystems, so LocalMind
+refuses to open or restore a vault on a Windows network share (UNC path) or mapped network drive, or on a
+Linux network filesystem (NFS, SMB/CIFS, SSHFS and similar). It also refuses any folder where SQLite
+cannot use WAL mode.
+
+Setting `LOCALMIND_ALLOW_NETWORK_STORAGE=1` turns the refusal into a warning on stderr. **This does not
+make network storage supported.** If two computers or processes use such a vault, it can be corrupted
+and data can be lost without any error. If you set it, use the vault from one process on one computer
+at a time and keep backups on a local disk.
+
+Limits of the detection: macOS network volumes are not detected, and cloud-sync folders (OneDrive,
+iCloud Drive, Dropbox, Google Drive) are not detected anywhere. Do not keep a vault in them either.
 ## Backup, restore, export
 
 - `backup(vault)` writes `backups/localmind-backup-<time>.lmvault.zip`. It contains:

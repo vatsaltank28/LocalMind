@@ -33,6 +33,7 @@ from localmind.config import DEFAULT_CONFIG, Settings, load_settings, resolve_ho
 from localmind.engine import ExtractionCache, extract_file, resolve_extractor, sha256_file
 from localmind.errors import LocalMindError
 from localmind.models import ExtractionResult, FileInfo, Section, SourceRef
+from localmind.vault.fs import looks_foreign, name_rules, require_local_storage, source_key
 from localmind.vault.layout import COLLECTION_RE, Layout, atomic_write_text
 from localmind.vault.models import (
     CheckReport,
@@ -57,7 +58,13 @@ def _now() -> str:
 def connect(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, timeout=30, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    mode = str(conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]).lower()
+    if mode != "wal":
+        conn.close()
+        raise LocalMindError(
+            f"this folder's filesystem does not support SQLite's WAL mode (it stayed in {mode!r} mode), so the "
+            f"vault at {db_path.parent} would not be safe there. Keep the vault on a local disk."
+        )
     conn.execute("PRAGMA synchronous=FULL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=30000")
@@ -72,6 +79,7 @@ class Vault:
         self.layout = Layout(self.home)
         if not self.layout.db.exists() and not create:
             raise LocalMindError(f"no LocalMind vault at {self.home}")
+        require_local_storage(self.home)
         self.layout.create()
         if not self.layout.config.exists():
             atomic_write_text(self.layout.config, DEFAULT_CONFIG)
@@ -214,6 +222,12 @@ class Vault:
         """Re-extract a document from its recorded source path, adding a new version."""
         doc = self._record(document_id)
         if not Path(doc.source_path).is_file():
+            if looks_foreign(doc.source_path):
+                raise LocalMindError(
+                    f"{doc.source_path} is a path from another operating system (this vault was restored here); "
+                    "import the file again from its location on this computer: it is recognised by its content "
+                    "and no duplicate is created"
+                )
             raise LocalMindError(
                 f"the source file is no longer at {doc.source_path}; import it again from its new location"
             )
@@ -256,9 +270,20 @@ class Vault:
         return str(row[0]) if row else None
 
     def _find_by_source(self, collection: str, source_path: str) -> str | None:
+        """The document last imported from this file, matching paths the way its filesystem compares names."""
         row = self._conn.execute("SELECT id FROM documents WHERE collection=? AND source_path=?",
                                  (collection, source_path)).fetchone()
-        return str(row[0]) if row else None
+        if row:
+            return str(row[0])
+        rules = name_rules(Path(source_path))
+        if not (rules.case_insensitive or rules.normalization_insensitive):
+            return None
+        key = source_key(source_path, rules)
+        for doc_id, stored in self._conn.execute(
+                "SELECT id, source_path FROM documents WHERE collection=? ORDER BY updated_at DESC", (collection,)):
+            if source_key(str(stored), rules) == key:
+                return str(doc_id)
+        return None
 
     # ------------------------------------------------------------------ reading
 

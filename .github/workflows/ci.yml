@@ -112,6 +112,57 @@ jobs:
           "$RUNNER_TEMP/skills-ref-venv/bin/skills-ref" validate skills/localmind
           "$RUNNER_TEMP/skills-ref-venv/bin/skills-ref" read-properties skills/localmind
 
+  # Cross-OS vault portability: a backup made on each OS is restored and verified on every OS (3 x 3).
+  portability-backup:
+    name: Portable backup (made on ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e .
+      - run: python tools/portability_check.py make --out "${{ runner.temp }}/backup-${{ matrix.os }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: portable-backup-${{ matrix.os }}
+          path: ${{ runner.temp }}/backup-${{ matrix.os }}/
+          retention-days: 7
+
+  portability-restore:
+    name: Portable restore (on ${{ matrix.os }})
+    needs: portability-backup
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: portable-backup-*
+          path: ${{ runner.temp }}/backups
+      - name: Restore and verify every OS's backup here
+        run: python tools/portability_check.py verify --from "$RUNNER_TEMP"/backups/portable-backup-*
+
   package:
     name: Build and clean-install (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

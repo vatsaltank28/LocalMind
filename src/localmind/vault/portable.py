@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from localmind import __version__
 from localmind.errors import LocalMindError
+from localmind.vault.fs import require_local_storage
 from localmind.vault.layout import safe_name
 from localmind.vault.schema import current_version
 from localmind.vault.store import Vault
@@ -153,6 +154,16 @@ def verify_backup(archive: str | os.PathLike[str]) -> dict[str, object]:
     return manifest
 
 
+def _in_use(target: Path, exc: OSError) -> str:
+    reason = exc.strerror or type(exc).__name__
+    return (
+        f"could not replace the vault at {target}: {reason}. Another program is probably using it: close the "
+        "LocalMind MCP server (quit the AI app that started it), any other `localmind` command, and any file "
+        "explorer or editor window open inside that folder, then run the restore again. Nothing was changed: "
+        "the existing vault is intact where it was."
+    )
+
+
 def restore(archive: str | os.PathLike[str], target_home: str | os.PathLike[str], *,
             overwrite: bool = False) -> Path:
     """Restore a backup into ``target_home`` (any directory, on any OS).
@@ -165,6 +176,7 @@ def restore(archive: str | os.PathLike[str], target_home: str | os.PathLike[str]
     target = Path(target_home).expanduser().resolve()
     if target.exists() and any(target.iterdir()) and not overwrite:
         raise LocalMindError(f"{target} is not empty; choose an empty folder or pass overwrite=True")
+    require_local_storage(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = target.parent / f".localmind-restore-{secrets.token_hex(4)}"
     try:
@@ -185,13 +197,30 @@ def restore(archive: str | os.PathLike[str], target_home: str | os.PathLike[str]
             staged.close()
         if not report.ok:
             raise LocalMindError(f"restored vault failed its integrity check: {report.problems}")
+        aside: Path | None = None
         if target.exists():
-            if any(target.iterdir()):
-                aside = target.with_name(f"{target.name}.pre-restore-{_stamp()}")
-                os.replace(target, aside)
-            else:
-                target.rmdir()
-        os.replace(staging, target)
+            try:
+                if any(target.iterdir()):
+                    aside = target.with_name(f"{target.name}.pre-restore-{_stamp()}")
+                    os.replace(target, aside)
+                else:
+                    target.rmdir()
+            except OSError as exc:
+                raise LocalMindError(_in_use(target, exc)) from exc
+        try:
+            os.replace(staging, target)
+        except OSError as exc:
+            if aside is not None:
+                try:
+                    os.replace(aside, target)  # put the existing vault back exactly where it was
+                except OSError as back_exc:
+                    raise LocalMindError(
+                        f"the restore failed ({exc.strerror or type(exc).__name__}) and the existing vault could "
+                        f"not be moved back ({back_exc.strerror or type(back_exc).__name__}). Your existing vault "
+                        f"is intact and unchanged at {aside}. To recover it, close every program using these "
+                        f"folders, then rename {aside} back to {target} (or open it where it is with --home)."
+                    ) from exc
+            raise LocalMindError(_in_use(target, exc)) from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
