@@ -3,8 +3,8 @@
 **Your files. Your memory. Any AI.**
 
 > **Status: pre-alpha, under active development.** The extraction engine, the local knowledge
-> vault, retrieval with output modes, and the `localmind` command line (Phases 2–5) are done.
-> There is no MCP server or Agent Skill yet, and LocalMind is not on PyPI yet. See
+> vault, retrieval with output modes, the `localmind` command line and a local stdio MCP server
+> (Phases 2–6) are done. There is no Agent Skill yet, and LocalMind is not on PyPI yet. See
 > [docs/architecture.md](docs/architecture.md) for the plan.
 
 ## Quick start (about two minutes)
@@ -21,6 +21,11 @@ localmind ask "What did I save about TCP?"
 Other everyday commands are `localmind search`, `library`, `collections`, `compare`, `backup`,
 `restore`, `export`, `delete` and `status`. Add `--format json` for scripts and AI agents. See
 [docs/cli.md](docs/cli.md).
+
+**For AI agents:** `pip install ".[mcp]"`, then `localmind serve --allow-dir <your notes folder>`
+starts a local MCP server with 16 tools (search, ask, compare, extract, library, backup, safe
+deletion and more). It is tested with the official MCP Python SDK client, not yet inside specific host
+apps. See [docs/mcp.md](docs/mcp.md).
 
 LocalMind extracts text, tables and metadata from your files on your own machine, keeping a
 source reference (page, slide, cell or line) on every piece it extracts.

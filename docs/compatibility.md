@@ -1,6 +1,8 @@
 # Platform compatibility
 
-Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" means no official page confirming it was found. No client has been tested with LocalMind yet: the "Tested" column is filled in only after a real run.
+Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" means no official page confirming it was found. The "Tested" column is filled in only after a real run with LocalMind.
+
+**Phase 6 status:** the LocalMind MCP server (`localmind serve`, stdio) has been tested **only with the official MCP Python SDK client** (`mcp` 2.3.0, protocol version 2025-11-25), from the source tree and from a clean wheel install. No host application below has been tested with it yet. See [mcp.md](mcp.md).
 
 ## Matrix
 
@@ -11,7 +13,8 @@ Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" 
 | ChatGPT (web/desktop) | Yes, skills inside plugins [3] | Via plugin packaging [3] | **Unverified** whether local stdio servers can be reached | No direct local access | Unverified | Not yet |
 | Grok (xAI) | **Not found** in official docs [4] | n/a | **Not found** in the page read [4] | No (consumer app) | n/a | Not yet |
 | Other MCP clients (Cursor, VS Code, Claude Desktop) | Varies by client | Client-specific | Usually yes | Through MCP | Client-specific | Not yet |
-| Anything with a shell | Manual: load SKILL.md as instructions | any | n/a | Yes | `localmind <command>` CLI | Not yet |
+| MCP Python SDK client (`mcp` 2.3.0) | n/a | n/a | Yes | Through MCP | Programmatic | **Yes (Phase 6):** discovery, all tools, validation, errors, Unicode, offline |
+| Anything with a shell | Manual: load SKILL.md as instructions | any | n/a | Yes | `localmind <command>` CLI | **CLI: yes on Windows (Phase 5)**; skill not yet |
 
 ## What this means for the design
 

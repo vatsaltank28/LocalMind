@@ -14,7 +14,6 @@ import difflib
 import errno
 import json
 import os
-import sqlite3
 import sys
 from enum import StrEnum
 from pathlib import Path
@@ -185,38 +184,14 @@ def _print_version(value: bool) -> None:
 # ---------------------------------------------------------------------------------------------- init / status
 
 
+_ICON = {"ok": OK, "failed": NO, "optional-missing": OPT}
+
+
 def _checks() -> list[tuple[str, str, str]]:
-    """Each check is actually performed; a row is only green if it passed."""
-    rows: list[tuple[str, str, str]] = []
-    v = sys.version_info
-    rows.append((OK if v >= (3, 11) else NO, "Python environment", f"Python {v.major}.{v.minor}.{v.micro}"))
-    try:
-        import docx  # noqa: F401
-        import openpyxl  # noqa: F401
-        import pdfplumber  # noqa: F401
-        import PIL  # noqa: F401
-        import pptx  # noqa: F401
-        import pypdfium2  # noqa: F401
+    """Rows of (icon, name, detail) from the shared environment checks."""
+    from localmind.service import run_checks
 
-        rows.append((OK, "Extraction engine", f"{len(supported_extensions())} file extensions"))
-    except ImportError as exc:
-        rows.append((NO, "Extraction engine", f"missing {exc.name}"))
-    try:
-        c = sqlite3.connect(":memory:")
-        c.execute("CREATE VIRTUAL TABLE t USING fts5(x)")
-        c.close()
-        rows.append((OK, "SQLite FTS5", f"SQLite {sqlite3.sqlite_version}"))
-    except sqlite3.Error as exc:
-        rows.append((NO, "SQLite FTS5", str(exc)))
-    from localmind.ocr import ocr_status
-    from localmind.retrieval import semantic_available
-
-    ok, why = ocr_status()
-    rows.append((OK if ok else OPT, "OCR (optional)", why if ok else f"not available: {why}"))
-    ok, why = semantic_available()
-    rows.append((OK if ok else OPT, "Semantic search (optional)",
-                 "fastembed installed" if ok else 'not installed: pip install "localmind[semantic]"'))
-    return rows
+    return [(_ICON[c.status], c.name, c.detail) for c in run_checks()]
 
 
 @app.command()
@@ -304,24 +279,6 @@ def status(fmt: FmtOpt = Fmt.text,
 # ---------------------------------------------------------------------------------------------- extract
 
 
-def _gather(paths: list[Path], recursive: bool) -> tuple[list[Path], list[Path], list[str]]:
-    exts = {f".{e.lstrip('.')}" for e in supported_extensions()}
-    files: list[Path] = []
-    skipped: list[Path] = []
-    missing: list[str] = []
-    for p in paths:
-        if p.is_file():
-            files.append(p)  # an explicitly named file is always attempted; the engine reports if unsupported
-        elif p.is_dir():
-            it = p.rglob("*") if recursive else p.glob("*")
-            for f in sorted(it, key=lambda x: (len(x.relative_to(p).parts), str(x).lower())):
-                if f.is_file():
-                    (files if f.suffix.lower() in exts else skipped).append(f)
-        else:
-            missing.append(str(p))
-    return files, skipped, missing
-
-
 @app.command()
 def extract(
     paths: Annotated[list[Path], typer.Argument(help="Files or folders to add to the vault.")],
@@ -331,7 +288,10 @@ def extract(
     fmt: FmtOpt = Fmt.text,
 ) -> None:
     """Extract files and save them in the vault. Originals are never modified."""
-    files, skipped, missing = _gather(paths, recursive)
+    from localmind.service import gather_files, import_paths
+
+    with guard(fmt):
+        files, _, missing = gather_files(paths, recursive)
     if missing and not files:
         fail(f"Not found: {', '.join(missing)}", fmt)
     if not files:
@@ -341,38 +301,25 @@ def extract(
     v = open_vault(fmt, create=True)
     if created:
         note(f"Created a new vault at {home()}")
-    results: list[dict[str, Any]] = []
     show_progress = fmt is Fmt.text and not _state["quiet"] and is_terminal(sys.stderr) and len(files) > 1
     from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
 
     progress = Progress(TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), console=err(),
                         transient=True, disable=not show_progress)
     try:
-        if collection:
-            with guard(fmt):
-                v._require_collection(collection)
-        with progress:
+        with progress, guard(fmt):
             task = progress.add_task("Extracting", total=len(files))
-            for f in files:
-                progress.update(task, description=f"Extracting {escape(f.name)}")
-                row: dict[str, Any] = {"path": str(f)}
-                try:
-                    r = v.import_file(f, collection, reprocess=reprocess)
-                    row.update(action=r.action, reason=r.reason, document_id=r.document.id,
-                               collection=r.document.collection, version=r.document.current_version,
-                               sections=r.document.section_count, status=r.document.status, warnings=[])
-                    if r.document.status == "partial":
-                        row["warnings"] = v.get_document(r.document.id).versions[-1].warnings
-                except LocalMindError as exc:
-                    row.update(action="failed", reason=f"{type(exc).__name__}: {exc}")
-                results.append(row)
-                progress.advance(task)
+
+            def tick(f: Path) -> None:
+                progress.update(task, description=f"Extracting {escape(f.name)}", advance=1)
+
+            report = import_paths(v, paths, collection, recursive=recursive, reprocess=reprocess, on_file=tick)
     finally:
         v.close()
-    counts = {k: sum(1 for r in results if r["action"] == k) for k in ("created", "new_version", "unchanged",
-                                                                       "failed")}
-    summary = {**counts, "skipped_unsupported": len(skipped), "not_found": missing,
-               "results": results, "skipped": [str(s) for s in skipped]}
+    summary = report.model_dump()
+    results = summary["results"]
+    counts = {k: summary[k] for k in ("created", "new_version", "unchanged", "failed")}
+    skipped = report.skipped
     if fmt is Fmt.json:
         emit_json(summary)
     else:
@@ -384,8 +331,8 @@ def extract(
         style = {"created": "green", "new_version": "cyan", "unchanged": "dim", "failed": "red"}
         for r in results:
             t.add_row(escape(Path(r["path"]).name), f"[{style[r['action']]}]{r['action'].replace('_', ' ')}[/]",
-                      r.get("collection", ""), str(r.get("version", "")), str(r.get("sections", "")),
-                      r.get("document_id", ""))
+                      r["collection"] or "", str(r["version"] or ""), str(r["sections"] if r["sections"] is not None
+                                                                         else ""), r["document_id"] or "")
         c = out()
         c.print(t)
         for r in results:
@@ -778,6 +725,21 @@ def delete(document_id: str,
         emit_json({"deleted": True, "plan": done.model_dump()})
     else:
         out().print(f"Deleted {escape(done.filename)} from the vault. {done.keeps}")
+
+
+# ---------------------------------------------------------------------------------------------- MCP
+
+
+@app.command()
+def serve(allow_dir: Annotated[list[Path] | None, typer.Option(
+              "--allow-dir", help="Only let AI agents extract files from this folder (repeatable). "
+                                  "Default: any folder you can read.")] = None) -> None:
+    """Run the MCP server over stdio for AI agents (Claude Desktop, Claude Code, Cursor, ...)."""
+    try:
+        from localmind.mcp_server import serve as run_server
+    except ImportError:
+        fail('The MCP server needs the optional "mcp" extra.', hint='Install it with: pip install "localmind[mcp]"')
+    run_server(_state["home"], [str(d) for d in allow_dir] if allow_dir else None)
 
 
 # ---------------------------------------------------------------------------------------------- config

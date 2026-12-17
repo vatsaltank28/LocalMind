@@ -45,8 +45,11 @@ localmind = "localmind.cli:main"
 ocr = ["pytesseract>=0.3.10"]
 # Optional semantic/hybrid search with a local embedding model (no external API). See docs/retrieval.md.
 semantic = ["fastembed>=0.5", "numpy>=1.26"]
+# MCP server for AI agents (local stdio). The SDK brings a web stack, so it is not part of the core.
+mcp = ["mcp>=2.3,<3"]
 dev = [
   "localmind[ocr]",
+  "localmind[mcp]",
   "pytest>=8",
   "ruff>=0.5",
   "mypy>=1.10",

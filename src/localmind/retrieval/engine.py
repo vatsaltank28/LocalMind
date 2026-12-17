@@ -460,6 +460,9 @@ def _escape(text: str) -> str:
     return _TAG.sub(lambda m: f"&lt;{m.group(1)}{m.group(2)}", text)
 
 
+escape_untrusted = _escape
+
+
 def render_markdown(result: RetrievalResult) -> str:
     """Compact, citation-first text for an AI agent or a terminal."""
     i, t, b = result.interpreted, result.totals, result.budget
@@ -492,4 +495,4 @@ def render_markdown(result: RetrievalResult) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-__all__ = ["ask", "compare", "fold", "render_markdown", "search"]
+__all__ = ["ask", "compare", "escape_untrusted", "fold", "render_markdown", "search"]

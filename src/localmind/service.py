@@ -1,0 +1,160 @@
+"""Operations shared by every front end (CLI, MCP server, Agent Skill): environment checks and batch import.
+
+Front ends only translate arguments and format results; the behaviour lives here and in the library.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from localmind.errors import LocalMindError
+from localmind.extractors import supported_extensions
+from localmind.vault import Vault
+
+CheckStatus = Literal["ok", "failed", "optional-missing"]
+
+
+class Check(BaseModel):
+    status: CheckStatus
+    name: str
+    detail: str
+
+
+def run_checks() -> list[Check]:
+    """Environment checks. Every check is actually performed; nothing is reported as ok on assumption.
+
+    Optional features are only detected, never loaded (no model download, no OCR run).
+    """
+    checks: list[Check] = []
+    v = sys.version_info
+    checks.append(Check(status="ok" if v >= (3, 11) else "failed", name="Python environment",
+                        detail=f"Python {v.major}.{v.minor}.{v.micro}"))
+    try:
+        import docx  # noqa: F401
+        import openpyxl  # noqa: F401
+        import pdfplumber  # noqa: F401
+        import PIL  # noqa: F401
+        import pptx  # noqa: F401
+        import pypdfium2  # noqa: F401
+
+        detail = f"{len(supported_extensions())} file extensions"
+        checks.append(Check(status="ok", name="Extraction engine", detail=detail))
+    except ImportError as exc:
+        checks.append(Check(status="failed", name="Extraction engine", detail=f"missing {exc.name}"))
+    try:
+        c = sqlite3.connect(":memory:")
+        c.execute("CREATE VIRTUAL TABLE t USING fts5(x)")
+        c.close()
+        checks.append(Check(status="ok", name="SQLite FTS5", detail=f"SQLite {sqlite3.sqlite_version}"))
+    except sqlite3.Error as exc:
+        checks.append(Check(status="failed", name="SQLite FTS5", detail=str(exc)))
+    from localmind.ocr import ocr_status
+    from localmind.retrieval import semantic_available
+
+    ok, why = ocr_status()
+    checks.append(Check(status="ok" if ok else "optional-missing", name="OCR (optional)",
+                        detail=why if ok else f"not available: {why}"))
+    ok, why = semantic_available()
+    checks.append(Check(status="ok" if ok else "optional-missing", name="Semantic search (optional)",
+                        detail="fastembed installed" if ok else 'not installed: pip install "localmind[semantic]"'))
+    return checks
+
+
+# ---------------------------------------------------------------------------------------------- batch import
+
+
+class BatchItem(BaseModel):
+    path: str
+    action: Literal["created", "new_version", "unchanged", "failed"]
+    reason: str
+    document_id: str | None = None
+    collection: str | None = None
+    version: int | None = None
+    sections: int | None = None
+    status: Literal["ok", "partial"] | None = None
+    warnings: list[str] = Field(default_factory=list, description="Why an extraction is partial, if it is.")
+
+
+class BatchReport(BaseModel):
+    created: int = 0
+    new_version: int = 0
+    unchanged: int = 0
+    failed: int = 0
+    skipped_unsupported: int = 0
+    not_found: list[str] = Field(default_factory=list)
+    results: list[BatchItem] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list, description="Files skipped because their type is unsupported.")
+
+
+def resolve_within(path: str | os.PathLike[str], roots: Sequence[Path] | None) -> Path:
+    """Resolve ``path`` (following symlinks) and, when ``roots`` is given, refuse anything outside them."""
+    p = Path(path).expanduser().resolve()
+    if roots and not any(p == r or p.is_relative_to(r) for r in roots):
+        allowed = ", ".join(str(r) for r in roots)
+        raise LocalMindError(f"{p} is outside the folders this server may read ({allowed})")
+    return p
+
+
+def gather_files(paths: Sequence[str | os.PathLike[str]], recursive: bool,
+                 roots: Sequence[Path] | None = None) -> tuple[list[Path], list[Path], list[str]]:
+    """Expand files and folders into (files to import, unsupported files skipped, paths not found).
+
+    Files named explicitly are always attempted (the engine reports unsupported types); inside folders only
+    supported extensions are taken. Shallower files come first, so an original is seen before copies in
+    sub-folders.
+    """
+    exts = {f".{e.lstrip('.')}" for e in supported_extensions()}
+    files: list[Path] = []
+    skipped: list[Path] = []
+    missing: list[str] = []
+    for raw in paths:
+        p = resolve_within(raw, roots)
+        if p.is_file():
+            files.append(p)
+        elif p.is_dir():
+            it = p.rglob("*") if recursive else p.glob("*")
+            for f in sorted(it, key=lambda x: (len(x.relative_to(p).parts), str(x).lower())):
+                if not f.is_file():
+                    continue
+                if roots:
+                    try:
+                        resolve_within(f, roots)  # a symlink inside an allowed folder may point elsewhere
+                    except LocalMindError:
+                        skipped.append(f)
+                        continue
+                (files if f.suffix.lower() in exts else skipped).append(f)
+        else:
+            missing.append(str(raw))
+    return files, skipped, missing
+
+
+def import_paths(vault: Vault, paths: Sequence[str | os.PathLike[str]], collection: str | None = None, *,
+                 recursive: bool = False, reprocess: bool = False, roots: Sequence[Path] | None = None,
+                 on_file: Callable[[Path], None] | None = None) -> BatchReport:
+    """Import files and folders. One bad file never stops the batch; every outcome is reported."""
+    if collection:
+        vault._require_collection(collection)
+    files, skipped, missing = gather_files(paths, recursive, roots)
+    report = BatchReport(not_found=missing, skipped=[str(s) for s in skipped], skipped_unsupported=len(skipped))
+    for f in files:
+        if on_file:
+            on_file(f)
+        try:
+            r = vault.import_file(f, collection, reprocess=reprocess)
+            item = BatchItem(path=str(f), action=r.action, reason=r.reason, document_id=r.document.id,
+                             collection=r.document.collection, version=r.document.current_version,
+                             sections=r.document.section_count, status=r.document.status)
+            if r.document.status == "partial":
+                item.warnings = vault.get_document(r.document.id).versions[-1].warnings
+        except LocalMindError as exc:
+            item = BatchItem(path=str(f), action="failed", reason=f"{type(exc).__name__}: {exc}")
+        report.results.append(item)
+        setattr(report, item.action, getattr(report, item.action) + 1)
+    return report
