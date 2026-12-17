@@ -4,6 +4,9 @@ LocalMind includes a **local stdio** MCP server, so AI agents can search the use
 evidence and add files. It is a thin adapter over the same service layer the CLI uses. There is no
 remote or HTTP transport, and the server never needs the network.
 
+> **Recommended:** always start the server with `--allow-dir`. Without it, an agent can ask the
+> server to read any file your operating-system account can read.
+
 ## Install and run
 
 ```bash

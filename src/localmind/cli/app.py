@@ -727,6 +727,55 @@ def delete(document_id: str,
         out().print(f"Deleted {escape(done.filename)} from the vault. {done.keeps}")
 
 
+# ---------------------------------------------------------------------------------------------- agent skill
+
+skill_app = typer.Typer(help="Install the LocalMind Agent Skill for AI agents.", no_args_is_help=True)
+app.add_typer(skill_app, name="skill")
+
+
+class SkillClient(StrEnum):
+    claude_code = "claude-code"
+    codex = "codex"
+
+
+@skill_app.command("install")
+def skill_install(
+    client: Annotated[SkillClient | None, typer.Option("--client", help="Install into this client's skills folder.")]
+    = None,
+    project: Annotated[bool, typer.Option("--project", help="Use the client's project folder (current directory) "
+                                          "instead of your personal one.")] = False,
+    dest: Annotated[Path | None, typer.Option("--dest", help="Install into <folder>/localmind instead.")] = None,
+    force: Annotated[bool, typer.Option("--force", help="Replace an existing copy (it is moved aside, not "
+                                        "deleted).")] = False,
+    fmt: FmtOpt = Fmt.text,
+) -> None:
+    """Copy the skill (SKILL.md + references) into an agent's skills folder."""
+    from localmind.service import install_skill, skill_destination
+
+    if (client is None) == (dest is None):
+        fail("Give exactly one of --client or --dest.", fmt,
+             "Examples: localmind skill install --client claude-code | --client codex --project | --dest <folder>", 2)
+    with guard(fmt):
+        target = skill_destination(client.value if client else None, project=project, dest=dest)
+        path, moved = install_skill(target, force=force)
+    if fmt is Fmt.json:
+        emit_json({"installed": str(path), "replaced_copy_moved_to": str(moved) if moved else None})
+        return
+    out().print(f"Installed the LocalMind skill to {escape(str(path))}")
+    if moved:
+        out().print(f"[dim]Previous copy kept at {escape(str(moved))}[/]")
+    out().print("[dim]The agent also needs the 'localmind' command on its PATH (or the MCP server).[/]")
+
+
+@skill_app.command("path")
+def skill_path() -> None:
+    """Print where the bundled skill folder is."""
+    from localmind.service import skill_source
+
+    with guard(Fmt.text):
+        typer.echo(str(skill_source()))
+
+
 # ---------------------------------------------------------------------------------------------- MCP
 
 

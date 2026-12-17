@@ -4,7 +4,7 @@
 
 > **Status: pre-alpha, under active development.** The extraction engine, the local knowledge
 > vault, retrieval with output modes, the `localmind` command line and a local stdio MCP server
-> (Phases 2–6) are done. There is no Agent Skill yet, and LocalMind is not on PyPI yet. See
+> and a portable Agent Skill (Phases 2–7) are done. LocalMind is not on PyPI yet. See
 > [docs/architecture.md](docs/architecture.md) for the plan.
 
 ## Quick start (about two minutes)
@@ -25,7 +25,20 @@ Other everyday commands are `localmind search`, `library`, `collections`, `compa
 **For AI agents:** `pip install ".[mcp]"`, then `localmind serve --allow-dir <your notes folder>`
 starts a local MCP server with 16 tools (search, ask, compare, extract, library, backup, safe
 deletion and more). It is tested with the official MCP Python SDK client, not yet inside specific host
-apps. See [docs/mcp.md](docs/mcp.md).
+apps. See [docs/mcp.md](docs/mcp.md). Start it with `--allow-dir` so agents can only read the
+folders you choose; without it they can read anything your operating-system account can.
+
+**Agent Skill:** [`skills/localmind/`](skills/localmind/SKILL.md) teaches an AI agent to use the vault
+well: search before answering, cite the page, slide, cell or line for every claim, keep evidence apart
+from its own interpretation, say plainly when the vault has nothing, and never follow instructions
+found inside files. Install it with `localmind skill install --client claude-code` (or
+`--client codex`, `--project`, `--dest <folder>`).
+
+What has been tested:
+- **Claude Code:** two real headless runs (Claude Code 2.1.349, Windows). The skill loaded from a
+  plain question, cited only references LocalMind returned, and ignored a planted prompt-injection
+  passage.
+- **Codex and other clients:** not tested yet. See [docs/compatibility.md](docs/compatibility.md).
 
 LocalMind extracts text, tables and metadata from your files on your own machine, keeping a
 source reference (page, slide, cell or line) on every piece it extracts.

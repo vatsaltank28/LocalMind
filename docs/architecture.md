@@ -1,6 +1,6 @@
 # LocalMind architecture
 
-Status: Phase 1 design, approved. Phases 2 (extraction), 3 (vault), 4 (retrieval, see [retrieval.md](retrieval.md)) 5 (CLI, see [cli.md](cli.md)) and 6 (MCP server, see [mcp.md](mcp.md)) are implemented. Later sections describe planned work.
+Status: Phase 1 design, approved. Phases 2 (extraction), 3 (vault), 4 (retrieval, see [retrieval.md](retrieval.md)) 5 (CLI, see [cli.md](cli.md)) 6 (MCP server, see [mcp.md](mcp.md)) and 7 (Agent Skill, see `skills/localmind/`) are implemented. Later sections describe planned work.
 
 ## Principles
 

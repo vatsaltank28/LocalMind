@@ -158,3 +158,54 @@ def import_paths(vault: Vault, paths: Sequence[str | os.PathLike[str]], collecti
         report.results.append(item)
         setattr(report, item.action, getattr(report, item.action) + 1)
     return report
+
+
+# ---------------------------------------------------------------------------------------------- agent skill
+
+SKILL_NAME = "localmind"
+SKILL_CLIENT_DIRS = {
+    # (personal, project) skill roots, as documented by each client (see docs/compatibility.md).
+    "claude-code": (Path("~/.claude/skills"), Path(".claude/skills")),
+    "codex": (Path("~/.agents/skills"), Path(".agents/skills")),
+}
+
+
+def skill_source() -> Path:
+    """The bundled skill folder: inside the installed package, or skills/ in a source checkout."""
+    here = Path(__file__).resolve().parent
+    for candidate in (here / "_skill" / SKILL_NAME, here.parents[1] / "skills" / SKILL_NAME):
+        if (candidate / "SKILL.md").is_file():
+            return candidate
+    raise LocalMindError("the bundled LocalMind skill was not found in this installation")
+
+
+def skill_destination(client: str | None = None, *, project: bool = False, dest: str | os.PathLike[str] | None = None,
+                      cwd: Path | None = None) -> Path:
+    if dest is not None:
+        return Path(dest).expanduser().resolve() / SKILL_NAME
+    if client not in SKILL_CLIENT_DIRS:
+        choices = ", ".join(SKILL_CLIENT_DIRS)
+        raise LocalMindError(f"unknown client {client!r}; choose one of {choices} or give a folder")
+    personal, proj = SKILL_CLIENT_DIRS[client]
+    root = (cwd or Path.cwd()) / proj if project else personal.expanduser()
+    return root.resolve() / SKILL_NAME
+
+
+def install_skill(target: Path, *, force: bool = False) -> tuple[Path, Path | None]:
+    """Copy the skill to ``target``. An existing copy is kept unless ``force``; then it is moved aside, not deleted.
+
+    Returns (installed path, moved-aside path or None).
+    """
+    import shutil
+    from datetime import UTC, datetime
+
+    src = skill_source()
+    moved: Path | None = None
+    if target.exists():
+        if not force:
+            raise LocalMindError(f"{target} already exists; use --force to replace it (the old copy is kept aside)")
+        moved = target.with_name(f"{target.name}.replaced-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')}")
+        target.rename(moved)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    return target, moved

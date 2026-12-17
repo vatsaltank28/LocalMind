@@ -2,14 +2,20 @@
 
 Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" means no official page confirming it was found. The "Tested" column is filled in only after a real run with LocalMind.
 
+**Phase 7 status:** the Agent Skill (`skills/localmind/`) passes the project's spec checks. It was used successfully by Claude Code in two real headless runs:
+- **Normal question:** the skill was invoked automatically, made the documented CLI calls, and cited only references LocalMind returned.
+- **Prompt-injection document:** the planted instructions were ignored, nothing was deleted, and the user was warned.
+
+These runs show the skill works in that setup; they don't measure answer quality in general. No other client has run it.
+
 **Phase 6 status:** the LocalMind MCP server (`localmind serve`, stdio) has been tested **only with the official MCP Python SDK client** (`mcp` 2.3.0, protocol version 2025-11-25), from the source tree and from a clean wheel install. No host application below has been tested with it yet. See [mcp.md](mcp.md).
 
 ## Matrix
 
 | Client | Native Agent Skills | Install location | MCP (local stdio) | Local file access | Command invocation | Tested |
 |---|---|---|---|---|---|---|
-| Claude Code | Yes [1] | `~/.claude/skills/<name>/`, project `.claude/skills/`, plugins [1] | Yes | Yes | `/localmind` (skill as slash command) [1] | Not yet |
-| OpenAI Codex | Yes [2] | `$HOME/.agents/skills`, repo `.agents/skills` [2] | Yes (Codex config) | Yes | Explicit skill mention, implicit invocation via `agents/openai.yaml` policy [2] | Not yet |
+| Claude Code | Yes [1] | `~/.claude/skills/<name>/`, project `.claude/skills/`, plugins [1] | Yes | Yes | `/localmind` (skill as slash command) [1] | **Skill: yes (Phase 7)**, two headless runs (`claude -p`, v2.1.349, Windows, project-level install, only `localmind` commands allowed). MCP inside Claude Code: not yet |
+| OpenAI Codex | Yes [2] | `$HOME/.agents/skills`, repo `.agents/skills` [2] | Yes (Codex config) | Yes | Explicit skill mention, implicit invocation via `agents/openai.yaml` policy [2] | Not yet. `localmind skill install --client codex` copies the skill to the documented folder; Codex itself hasn't been run |
 | ChatGPT (web/desktop) | Yes, skills inside plugins [3] | Via plugin packaging [3] | **Unverified** whether local stdio servers can be reached | No direct local access | Unverified | Not yet |
 | Grok (xAI) | **Not found** in official docs [4] | n/a | **Not found** in the page read [4] | No (consumer app) | n/a | Not yet |
 | Other MCP clients (Cursor, VS Code, Claude Desktop) | Varies by client | Client-specific | Usually yes | Through MCP | Client-specific | Not yet |
