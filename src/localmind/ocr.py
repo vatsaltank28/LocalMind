@@ -20,7 +20,24 @@ _WINDOWS_DEFAULTS = (
     r"C:\Program Files\Tesseract-OCR\tesseract.exe",
     r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
 )
+# Homebrew's standard prefixes. Apps started from the macOS GUI (Claude Desktop launching the MCP server, for
+# example) get a minimal PATH without them, so PATH lookup alone misses a normal Homebrew install.
+_MACOS_DEFAULTS = (
+    "/opt/homebrew/bin/tesseract",  # Apple Silicon
+    "/usr/local/bin/tesseract",     # Intel
+)
 
+
+def _default_locations(platform: str) -> tuple[str, ...]:
+    if platform == "win32":
+        return _WINDOWS_DEFAULTS
+    if platform == "darwin":
+        return _MACOS_DEFAULTS
+    return ()
+
+
+def _is_executable(path: str) -> bool:
+    return Path(path).is_file() and (sys.platform == "win32" or os.access(path, os.X_OK))
 
 @dataclass
 class OcrBlock:
@@ -31,19 +48,22 @@ class OcrBlock:
 
 @lru_cache(maxsize=1)
 def find_tesseract() -> str | None:
-    """Locate the Tesseract executable: $LOCALMIND_TESSERACT_CMD, then PATH, then Windows defaults."""
+    """Locate the Tesseract executable, checking only fixed places (never a filesystem search):
+
+    1. $LOCALMIND_TESSERACT_CMD, if it names an existing file;
+    2. PATH;
+    3. the standard install locations for this platform (Windows installer folders, Homebrew on macOS).
+    """
     env = os.environ.get("LOCALMIND_TESSERACT_CMD")
     if env and Path(env).is_file():
         return env
     found = shutil.which("tesseract")
     if found:
         return found
-    if sys.platform == "win32":
-        for candidate in _WINDOWS_DEFAULTS:
-            if Path(candidate).is_file():
-                return candidate
+    for candidate in _default_locations(sys.platform):
+        if _is_executable(candidate):
+            return candidate
     return None
-
 
 def ocr_status() -> tuple[bool, str]:
     """(available, human-readable reason)."""
