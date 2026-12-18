@@ -115,12 +115,24 @@ def mcp_check(serve: list[str], env: dict[str, str], artifacts: Path | None) -> 
     tools = {t["name"] for t in reply(2).get("tools", [])}
     if "localmind_ask" not in tools or len(tools) != 16:
         fail(f"tools/list returned {sorted(tools)}")
-    proc.stdin.close()  # only now: every expected reply has arrived
+    send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+          "params": {"name": "localmind_search", "arguments": {"query": "slow start", "format": "json"}}})
+    called = reply(3)
+    text = "".join(c.get("text", "") for c in called.get("content", []))
+    if called.get("isError") or "tcp notes.md" not in text:
+        fail(f"tools/call localmind_search did not find the imported note: {called}")
+    print("ok   MCP tools/call localmind_search found the imported note")
+    proc.stdin.close()  # only now: every expected reply has arrived; EOF is how clients ask stdio servers to stop
     try:
-        proc.wait(timeout=30)
+        code = proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
-        proc.kill()
-    print(f"ok   localmind serve: initialize + tools/list ({len(tools)} tools)")
+        fail("server did not exit within 30s after its stdin was closed")
+        raise
+    for t in threads:
+        t.join(timeout=5)
+    if code != 0:
+        fail(f"server exited with code {code} after its stdin was closed")
+    print(f"ok   localmind serve: initialize, tools/list ({len(tools)} tools), tools/call, clean exit on EOF")
 
 
 def main() -> int:
@@ -151,6 +163,9 @@ def main() -> int:
         dest = root / "skills"
         run(["skill", "install", "--dest", str(dest)], env)
         assert (dest / "localmind" / "SKILL.md").is_file()
+        forced = json.loads(run(["skill", "install", "--dest", str(dest), "--force", "-f", "json"], env).stdout)
+        assert Path(forced["replaced_copy_moved_to"], "SKILL.md").is_file(), forced  # old copy kept aside
+        assert not [p for p in dest.iterdir() if ".installing-" in p.name], "staging folder left behind"
 
         if a.expect_no_mcp:
             p = run(["serve"], env, expect=1)

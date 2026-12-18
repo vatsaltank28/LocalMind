@@ -194,18 +194,53 @@ def skill_destination(client: str | None = None, *, project: bool = False, dest:
 def install_skill(target: Path, *, force: bool = False) -> tuple[Path, Path | None]:
     """Copy the skill to ``target``. An existing copy is kept unless ``force``; then it is moved aside, not deleted.
 
+    The new copy is assembled in a staging folder next to ``target`` and moved into place only when complete, so
+    ``target`` never holds a half-copied skill. If the swap fails (on Windows, typically because an editor, file
+    explorer or AI client has a file in the old copy open), the old copy is put back and the error says what to do.
+
     Returns (installed path, moved-aside path or None).
     """
+    import secrets
     import shutil
     from datetime import UTC, datetime
 
     src = skill_source()
-    moved: Path | None = None
-    if target.exists():
-        if not force:
-            raise LocalMindError(f"{target} already exists; use --force to replace it (the old copy is kept aside)")
-        moved = target.with_name(f"{target.name}.replaced-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')}")
-        target.rename(moved)
+    if target.exists() and not force:
+        raise LocalMindError(f"{target} already exists; use --force to replace it (the old copy is kept aside)")
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(src, target, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    staging = target.with_name(f".{target.name}.installing-{secrets.token_hex(4)}")
+    moved: Path | None = None
+    try:
+        shutil.copytree(src, staging, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        if target.exists():
+            moved = target.with_name(f"{target.name}.replaced-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%fZ')}")
+            try:
+                os.replace(target, moved)
+            except OSError as exc:
+                moved = None
+                raise LocalMindError(_skill_in_use(target, exc)) from exc
+        try:
+            os.replace(staging, target)
+        except OSError as exc:
+            if moved is not None:
+                try:
+                    os.replace(moved, target)
+                except OSError:
+                    raise LocalMindError(
+                        f"could not install the skill at {target} ({exc.strerror or type(exc).__name__}), and the "
+                        f"previous copy could not be moved back. It is intact at {moved}; rename it back to "
+                        f"{target.name} once nothing is using it."
+                    ) from exc
+                moved = None
+            raise LocalMindError(_skill_in_use(target, exc)) from exc
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return target, moved
+
+
+def _skill_in_use(target: Path, exc: OSError) -> str:
+    return (
+        f"could not replace the skill at {target}: {exc.strerror or type(exc).__name__}. A program probably has a "
+        "file in it open: close editors, file explorer windows and AI apps using that folder, then run "
+        "`localmind skill install --force` again. The existing copy was not changed."
+    )
