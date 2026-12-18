@@ -8,7 +8,12 @@ Safety rules enforced by this adapter:
 - Deletion needs a confirmation token from ``localmind_plan_delete``; the tool descriptions require the agent
   to show the plan to the user and get approval first. Tokens expire when the document changes.
 - No tool overwrites a vault, a backup archive or a non-empty export folder.
-- ``--allow-dir`` limits which folders extraction may read. Nothing is downloaded unless a tool call
+- Deny by default: without ``--allow-dir`` no folder may be read (extraction and restore are refused); with
+  it, only those folders, checked after following symlinks. Vault tools (search, ask, ...) always work.
+- Writing is a separate permission: backup and export write only into the vault's own backups/ and exports/
+  folders, or an ``--allow-write-dir`` folder; restore needs an ``--allow-write-dir`` folder. ``--allow-dir``
+  never grants writing, and nothing is ever overwritten.
+- ``--allow-dir`` lists the folders extraction may read. Nothing is downloaded unless a tool call
   explicitly sets ``allow_download=true``; startup loads no model and needs no OCR.
 """
 
@@ -71,7 +76,8 @@ FmtArg = Annotated[Format, Field(description="markdown (default): citation-first
 
 class _Config:
     home: str | None = None
-    roots: list[Path] | None = None
+    roots: list[Path] = []  # read roots. Deny by default; never None (None would mean unrestricted)
+    write_roots: list[Path] = []  # extra write roots (--allow-write-dir); separate from read roots
 
 
 def _open() -> Any:
@@ -121,10 +127,50 @@ def _options(mode: Mode, search: SearchKind, collections: list[str] | None, file
                             apply_time_hints=apply_time_hints)
 
 
-def _new_path(path: str, what: str) -> Path:
-    p = Path(path).expanduser().resolve()
+def _own_folder(name: str) -> Path | None:
+    """The vault's own ``backups/`` or ``exports/`` folder, resolved, or None if it escapes the vault.
+
+    Implicit write (and restore-from) permission covers these folders only while they are really inside the vault:
+    if one is a symlink or junction pointing elsewhere, following it would turn an outside folder into an
+    authorised location without ``--allow-write-dir``. Only an explicit ``--allow-write-dir`` authorises the outside.
+    """
+    home = resolve_home(_Config.home).resolve()
+    folder = (home / name).resolve()
+    return folder if folder != home and folder.is_relative_to(home) else None
+
+
+def _escaped(name: str) -> ToolError:
+    # Never name the link's target: that would disclose where it points.
+    return ToolError(f"the vault's {name}/ folder is a link to a location outside the vault, so LocalMind will not "
+                     f"write there implicitly. Replace it with a real folder, or give an explicit path inside an "
+                     f"--allow-write-dir folder.")
+
+
+def _default_dest(name: str) -> None:
+    """Called before a backup or export to the default location: refuse if that folder escapes the vault."""
+    if _own_folder(name) is None:
+        raise _escaped(name)
+
+
+def _new_path(path: str, what: str, vault_folder: str | None) -> Path:
+    """Authorise a destination an agent asked to create, then refuse to overwrite anything.
+
+    Write boundary: the vault's own ``vault_folder`` (backups/ or exports/) plus any ``--allow-write-dir``;
+    restore passes ``None`` so it needs an explicit write folder. Read permission (``--allow-dir``) never grants
+    writing. Never-overwrite is enforced independently of the boundary.
+    """
+    from localmind.service import resolve_new_within
+
+    home = resolve_home(_Config.home)
+    own_folder = _own_folder(vault_folder) if vault_folder else None
+    own = [own_folder] if own_folder else []  # an escaped backups/ or exports/ grants nothing
+    try:
+        p = resolve_new_within(path, own + _Config.write_roots, forbidden=[home.resolve()],
+                               allowed_inside_forbidden=own)
+    except LocalMindError as exc:
+        raise ToolError(str(exc)) from exc
     if p.exists() and (p.is_file() or any(p.iterdir())):
-        raise ToolError(f"{what} {p} already exists; LocalMind never overwrites it. Choose a new path.")
+        raise ToolError(f"{what} {path} already exists; LocalMind never overwrites it. Choose a new path.")
     return p
 
 
@@ -171,7 +217,8 @@ def localmind_status(check: Annotated[bool, Field(description="Also verify datab
     sem_ok, _ = semantic_available()
     return _dump({**st.model_dump(), "version": __version__, "ocr": {"available": ocr_ok, "detail": ocr_why},
                   "semantic": {"installed": sem_ok, "embedding_index": emb, "model": DEFAULT_MODEL},
-                  "extraction_allowed_in": [str(r) for r in _Config.roots] if _Config.roots else "any folder",
+                  "extraction_allowed_in": [str(r) for r in _Config.roots],
+                  "writing_allowed_in": [str(r) for r in _Config.write_roots],
                   "check": rep.model_dump() if rep else None})
 
 
@@ -354,7 +401,9 @@ def localmind_backup(
     """Create a self-verifying backup archive (database snapshot, documents, checksums). Returns JSON."""
     from localmind.vault import backup
 
-    dest = _new_path(path, "Backup file") if path else None
+    if not path:
+        _default_dest("backups")
+    dest = _new_path(path, "Backup file", "backups") if path else None
     with _vault() as v:
         return _dump(backup(v, dest))
 
@@ -367,10 +416,20 @@ def localmind_restore_backup(
 ) -> str:
     """Verify a backup's checksums and restore it into a new, empty folder. It never replaces the live vault or
     any existing vault (the user can do that deliberately with the CLI: localmind restore --overwrite)."""
+    from localmind.service import resolve_within
     from localmind.vault import restore, verify_backup
 
-    dest = _new_path(target, "Target folder")
+    dest = _new_path(target, "Target folder", None)
     try:
+        # Restoring exposes the archive's contents to the vault tools, so it is read only from an allowed folder
+        # or this vault's own backups/ folder.
+        own_backups = _own_folder("backups")  # not trusted if it is a link pointing outside the vault
+        try:
+            if own_backups is None:
+                raise LocalMindError("vault backups/ escapes the vault")
+            resolve_within(archive, [own_backups])
+        except LocalMindError:
+            resolve_within(archive, _Config.roots)
         verify_backup(archive)
         path = restore(archive, dest, overwrite=False)
     except LocalMindError as exc:
@@ -391,7 +450,9 @@ def localmind_export(
     """Export documents as plain files readable without LocalMind. Never writes into a non-empty folder."""
     from localmind.vault import export
 
-    dest = _new_path(folder, "Export folder") if folder else None
+    if not folder:
+        _default_dest("exports")
+    dest = _new_path(folder, "Export folder", "exports") if folder else None
     with _vault() as v:
         return _dump(export(v, format, collection=collection, dest=dest))
 
@@ -428,18 +489,27 @@ def localmind_delete_document(
 # ---------------------------------------------------------------------------------------------- entry point
 
 
-def configure(home: str | None = None, allow_dirs: list[str] | None = None) -> None:
+def configure(home: str | None = None, allow_dirs: list[str] | None = None,
+              allow_write_dirs: list[str] | None = None) -> None:
     _Config.home = home
-    _Config.roots = [Path(d).expanduser().resolve() for d in allow_dirs] if allow_dirs else None
-    if _Config.roots:
+    _Config.write_roots = [Path(d).expanduser().resolve() for d in allow_write_dirs or []]
+    missing_w = [str(r) for r in _Config.write_roots if not r.is_dir()]
+    if missing_w:
+        raise SystemExit(f"--allow-write-dir folder(s) not found: {', '.join(missing_w)}")
+    _Config.roots = [Path(d).expanduser().resolve() for d in allow_dirs or []]
+    if not _Config.roots:
+        print("localmind serve: no --allow-dir given, so agents cannot extract or restore files from any folder. "
+              "Vault search and retrieval work as usual.", file=sys.stderr)
+    else:
         missing = [str(r) for r in _Config.roots if not r.is_dir()]
         if missing:
             raise SystemExit(f"--allow-dir folder(s) not found: {', '.join(missing)}")
 
 
-def serve(home: str | None = None, allow_dirs: list[str] | None = None) -> None:
+def serve(home: str | None = None, allow_dirs: list[str] | None = None,
+          allow_write_dirs: list[str] | None = None) -> None:
     """Run over stdio. stdout carries only MCP messages; logs go to stderr."""
-    configure(home, allow_dirs)
+    configure(home, allow_dirs, allow_write_dirs)
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     os.environ.setdefault("HF_HUB_VERBOSITY", "error")
     server.run("stdio")
@@ -449,9 +519,12 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="localmind-mcp", description="LocalMind MCP server (stdio).")
     ap.add_argument("--home", help="Vault folder (default: $LOCALMIND_HOME or ~/LocalMind).")
     ap.add_argument("--allow-dir", action="append", default=None,
-                    help="Only allow extraction from this folder (repeatable). Default: any readable folder.")
+                    help="A folder agents may extract from (repeatable). Default: none; extraction is refused.")
+    ap.add_argument("--allow-write-dir", action="append", default=None,
+                    help="A folder agents may create backups, exports and restores in (repeatable). Default: "
+                         "only the vault's backups/ and exports/; restore is refused.")
     a = ap.parse_args(argv)
-    serve(a.home, a.allow_dir)
+    serve(a.home, a.allow_dir, a.allow_write_dir)
 
 
 if __name__ == "__main__":

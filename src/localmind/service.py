@@ -93,12 +93,60 @@ class BatchReport(BaseModel):
     skipped: list[str] = Field(default_factory=list, description="Files skipped because their type is unsupported.")
 
 
+NO_ALLOWED_DIRS = (
+    "this MCP server has no folders it may read, so it cannot extract or restore files. Start it with "
+    "--allow-dir for each folder agents may read, e.g. `localmind serve --allow-dir \"D:\\Notes\"`, in the "
+    "args of your AI client's MCP configuration. Searching and reading the existing vault still work."
+)
+
+
+NO_WRITE_DIRS = (
+    "this MCP server may write only inside the vault's own backups/ and exports/ folders, and restoring needs a "
+    "folder it may write to. Start it with --allow-write-dir for each folder agents may write into, e.g. "
+    "`localmind serve --allow-write-dir \"D:\\Restores\"`. --allow-dir grants reading only, never writing."
+)
+
+
 def resolve_within(path: str | os.PathLike[str], roots: Sequence[Path] | None) -> Path:
-    """Resolve ``path`` (following symlinks) and, when ``roots`` is given, refuse anything outside them."""
+    """Resolve ``path`` (following symlinks) and, when ``roots`` is given, refuse anything outside them.
+
+    ``roots=None`` means no restriction (the CLI, run by the user directly). An empty list allows nothing: the MCP
+    server passes one when started without ``--allow-dir``. It is never read as "anywhere".
+    """
     p = Path(path).expanduser().resolve()
-    if roots and not any(p == r or p.is_relative_to(r) for r in roots):
+    if roots is not None and not roots:
+        raise LocalMindError(NO_ALLOWED_DIRS)
+    if roots is not None and not any(p == r or p.is_relative_to(r) for r in roots):
+        # Name the path as given, never its resolved form: that would reveal where a symlink points.
         allowed = ", ".join(str(r) for r in roots)
-        raise LocalMindError(f"{p} is outside the folders this server may read ({allowed})")
+        raise LocalMindError(f"{os.fspath(path)} is outside the folders this server may read ({allowed})")
+    return p
+
+
+def resolve_new_within(path: str | os.PathLike[str], roots: Sequence[Path], *, forbidden: Sequence[Path] = (),
+                       allowed_inside_forbidden: Sequence[Path] = ()) -> Path:
+    """Resolve a destination an agent wants to create and refuse it unless its parent folder is inside ``roots``.
+
+    Write permission is separate from read permission: ``roots`` are write roots only. The destination's parent
+    folder must be a root or lie inside one, because each writer puts its temporary file or staging folder next
+    to the destination, and those must stay inside the boundary too. A root itself can therefore never be the
+    destination: name a new item inside it. Symlinks are followed before checking, so a link pointing
+    outside is refused. Destinations inside ``forbidden`` (the live vault) are refused unless they are inside
+    one of ``allowed_inside_forbidden``. Never-overwrite is checked separately by the caller.
+    """
+    if not roots:
+        raise LocalMindError(NO_WRITE_DIRS)
+    p = Path(path).expanduser().resolve()
+    given = os.fspath(path)
+
+    def inside(x: Path, rs: Sequence[Path]) -> bool:
+        return any(x == r or x.is_relative_to(r) for r in rs)
+
+    if not inside(p.parent, roots):
+        allowed = ", ".join(str(r) for r in roots)
+        raise LocalMindError(f"{given} is outside the folders this server may write to ({allowed}). {NO_WRITE_DIRS}")
+    if inside(p, forbidden) and not inside(p.parent, allowed_inside_forbidden):
+        raise LocalMindError(f"{given} is inside the live vault; choose a destination outside it")
     return p
 
 
@@ -123,7 +171,7 @@ def gather_files(paths: Sequence[str | os.PathLike[str]], recursive: bool,
             for f in sorted(it, key=lambda x: (len(x.relative_to(p).parts), str(x).lower())):
                 if not f.is_file():
                     continue
-                if roots:
+                if roots is not None:
                     try:
                         resolve_within(f, roots)  # a symlink inside an allowed folder may point elsewhere
                     except LocalMindError:

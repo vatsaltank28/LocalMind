@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import textwrap
 from collections.abc import Awaitable, Callable
@@ -58,7 +59,14 @@ sys.modules["fastembed"] = None
 def run_session(home: Path, fn: Callable[[ClientSession], Awaitable[Any]], *, args: list[str] | None = None,
                 sitecustomize: str | None = None, tmp: Path | None = None, extra_env: dict[str, str] | None = None
                 ) -> Any:
-    """Start the server as a subprocess, initialize an MCP session, run ``fn`` and shut down."""
+    """Start the server as a subprocess, initialize an MCP session, run ``fn`` and shut down.
+
+    The server denies file access unless started with ``--allow-dir`` (read) and ``--allow-write-dir`` (write).
+    When ``args`` is None the test's own temporary folder (the vault's parent) is allowed for both; pass
+    ``args=[]`` for a server with no extra folders.
+    """
+    if args is None:
+        args = ["--allow-dir", str(home.parent), "--allow-write-dir", str(home.parent)]
     paths = [SRC]
     if sitecustomize:
         assert tmp is not None
@@ -314,6 +322,8 @@ def test_never_overwrites_vaults_backups_or_exports(tmp_path: Path, files: Path)
                                        target=str(tmp_path / "LM"))
         o["restore_new"] = await call(s, "localmind_restore_backup", archive=str(tmp_path / "new.lmvault.zip"),
                                       target=str(tmp_path / "restored"))
+        o["restore_busy"] = await call(s, "localmind_restore_backup", archive=str(tmp_path / "new.lmvault.zip"),
+                                       target=str(busy))  # authorised folder, but not empty
         o["export_busy"] = await call(s, "localmind_export", format="markdown", folder=str(busy))
         o["export"] = await call(s, "localmind_export", format="json", folder=str(tmp_path / "exp"))
         return o
@@ -321,7 +331,9 @@ def test_never_overwrites_vaults_backups_or_exports(tmp_path: Path, files: Path)
     o = run_session(tmp_path / "LM", fn)
     assert o["backup_over"][0] and existing.read_bytes() == b"precious"
     assert not o["backup"][0]
-    assert o["restore_live"][0] and "never overwrites" in o["restore_live"][1]
+    assert o["restore_live"][0] and "inside the live vault" in o["restore_live"][1]
+    # never-overwrite is enforced on its own, even where writing is allowed
+    assert o["restore_busy"][0] and "never overwrites" in o["restore_busy"][1]
     assert not o["restore_new"][0] and (tmp_path / "restored" / "vault.db").exists()
     assert o["export_busy"][0] and sorted(p.name for p in busy.iterdir()) == ["keep.txt"]
     assert not o["export"][0]
@@ -341,6 +353,237 @@ def test_allow_dir_limits_extraction(tmp_path: Path, files: Path):
     assert blocked[0] and "outside the folders" in blocked[1]
     assert not allowed[0] and data(allowed[1])["created"] == 1
     assert st["extraction_allowed_in"] == [str(files.resolve())]
+
+
+def test_no_allow_dir_denies_files_but_vault_tools_work(tmp_path: Path, files: Path):
+    """Deny by default: an empty allowlist is never read as 'anywhere'."""
+    async def populate(s: ClientSession) -> Any:
+        await call(s, "localmind_init")
+        await call(s, "localmind_extract", paths=[str(files / "tcp.md")])
+        return data((await call(s, "localmind_backup"))[1])
+
+    made = run_session(tmp_path / "LM", populate, args=["--allow-dir", str(files)])
+    own_backup = made["path"]
+    outside_backup = tmp_path / "elsewhere.lmvault.zip"
+    outside_backup.write_bytes(Path(own_backup).read_bytes())
+
+    async def fn(s: ClientSession) -> Any:
+        o: dict[str, Any] = {}
+        o["file"] = await call(s, "localmind_extract", paths=[str(files / "tcp.md")])
+        o["folder"] = await call(s, "localmind_extract", paths=[str(files)], recursive=True)
+        o["restore_outside"] = await call(s, "localmind_restore_backup", archive=str(outside_backup),
+                                          target=str(tmp_path / "r1"))
+        o["restore_own"] = await call(s, "localmind_restore_backup", archive=own_backup,
+                                      target=str(tmp_path / "r2"))
+        o["search"] = await call(s, "localmind_search", query="slow start", format="json")
+        o["ask"] = await call(s, "localmind_ask", question="What does TCP congestion control use?")
+        o["docs"] = await call(s, "localmind_list_documents")
+        o["status"] = data((await call(s, "localmind_status"))[1])
+        return o
+
+    o = run_session(tmp_path / "LM", fn, args=["--allow-write-dir", str(tmp_path)])  # write only, no read
+    for key in ("file", "folder", "restore_outside"):
+        assert o[key][0], key
+        assert "--allow-dir" in o[key][1] and "no folders it may read" in o[key][1], o[key][1]
+    assert not (tmp_path / "r1").exists()
+    assert not o["restore_own"][0] and (tmp_path / "r2" / "vault.db").exists()  # the vault's own backups/
+    assert not o["search"][0] and "tcp.md" in o["search"][1]
+    assert not o["ask"][0] and "slow start" in o["ask"][1]
+    assert not o["docs"][0] and "tcp.md" in o["docs"][1]
+    assert o["status"]["extraction_allowed_in"] == []
+
+
+def test_allow_dir_refuses_traversal_and_symlink_escapes(tmp_path: Path, files: Path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("api key 12345", encoding="utf-8")
+    link = files / "link-to-secret.txt"
+    try:
+        link.symlink_to(secret)
+    except OSError:
+        link = None  # symlinks need extra rights on Windows; the unit tests in test_security.py cover this too
+
+    async def fn(s: ClientSession) -> Any:
+        await call(s, "localmind_init")
+        o = {"dotdot": await call(s, "localmind_extract", paths=[str(files / ".." / "secret.txt")]),
+             "folder": await call(s, "localmind_extract", paths=[str(files)])}
+        if link is not None:
+            o["link"] = await call(s, "localmind_extract", paths=[str(link)])
+        o["docs"] = await call(s, "localmind_list_documents")
+        return o
+
+    o = run_session(tmp_path / "LM", fn, args=["--allow-dir", str(files)])
+    assert o["dotdot"][0] and "outside the folders" in o["dotdot"][1]
+    assert not o["folder"][0] and "secret" not in o["docs"][1] and "12345" not in o["docs"][1]
+    if link is not None:
+        assert o["link"][0] and "outside the folders" in o["link"][1]
+
+
+def test_refusals_never_reveal_where_a_symlink_points(tmp_path: Path, files: Path):
+    hidden = tmp_path / "hidden-target-name"
+    hidden.mkdir()
+    (hidden / "s.md").write_text("secret", encoding="utf-8")
+    link = files / "harmless.md"
+    try:
+        link.symlink_to(hidden / "s.md")
+    except OSError:
+        pytest.skip("creating symlinks needs Developer Mode or admin rights on this system")
+
+    async def fn(s: ClientSession) -> Any:
+        await call(s, "localmind_init")
+        return (await call(s, "localmind_extract", paths=[str(link)]),
+                await call(s, "localmind_extract", paths=[str(tmp_path / "plain-outside.md")]))
+
+    via_link, plain = run_session(tmp_path / "LM", fn, args=["--allow-dir", str(files)])
+    assert via_link[0] and "outside the folders" in via_link[1] and str(link) in via_link[1]
+    assert "hidden-target-name" not in via_link[1]
+    assert plain[0] and str(tmp_path / "plain-outside.md") in plain[1]
+
+
+def test_write_boundaries_are_separate_from_read_permission(tmp_path: Path, files: Path):
+    """Backup and export write only into the vault's own folders or an --allow-write-dir folder; restore needs an
+    --allow-write-dir folder; --allow-dir (read) never grants writing; nothing is overwritten."""
+    writable = tmp_path / "writable"
+    writable.mkdir()
+    keep = writable / "keep.lmvault.zip"
+    keep.write_bytes(b"precious")
+
+    async def fn(s: ClientSession) -> Any:
+        o: dict[str, Any] = {}
+        await call(s, "localmind_init")
+        await call(s, "localmind_extract", paths=[str(files / "tcp.md")])
+        o["backup_default"] = await call(s, "localmind_backup")
+        o["export_default"] = await call(s, "localmind_export", format="json")
+        o["backup_in_read_dir"] = await call(s, "localmind_backup", path=str(files / "b.lmvault.zip"))
+        o["export_in_read_dir"] = await call(s, "localmind_export", format="json", folder=str(files / "exp"))
+        o["backup_outside"] = await call(s, "localmind_backup", path=str(tmp_path / "x.lmvault.zip"))
+        o["backup_dotdot"] = await call(s, "localmind_backup", path=str(writable / ".." / "y.lmvault.zip"))
+        o["backup_in_vault"] = await call(s, "localmind_backup", path=str(tmp_path / "LM" / "documents" / "z.zip"))
+        o["backup_custom"] = await call(s, "localmind_backup", path=str(writable / "ok.lmvault.zip"))
+        o["backup_over"] = await call(s, "localmind_backup", path=str(keep))
+        own = data(o["backup_default"][1])["path"]
+        o["restore_outside"] = await call(s, "localmind_restore_backup", archive=own, target=str(tmp_path / "r1"))
+        o["restore_read_dir"] = await call(s, "localmind_restore_backup", archive=own, target=str(files / "r2"))
+        o["restore_into_vault"] = await call(s, "localmind_restore_backup", archive=own,
+                                             target=str(tmp_path / "LM" / "backups" / "r3"))
+        o["restore_live"] = await call(s, "localmind_restore_backup", archive=own, target=str(tmp_path / "LM"))
+        o["restore_ok"] = await call(s, "localmind_restore_backup", archive=own, target=str(writable / "r4"))
+        o["export_custom"] = await call(s, "localmind_export", format="markdown", folder=str(writable / "exp"))
+        o["status"] = data((await call(s, "localmind_status"))[1])
+        return o
+
+    before = sorted(p.name for p in files.rglob("*"))
+    o = run_session(tmp_path / "LM", fn, args=["--allow-dir", str(files), "--allow-write-dir", str(writable)])
+    lm = tmp_path / "LM"
+    assert not o["backup_default"][0] and Path(data(o["backup_default"][1])["path"]).parent == lm / "backups"
+    assert not o["export_default"][0]
+    for key in ("backup_in_read_dir", "export_in_read_dir", "backup_outside", "backup_dotdot", "restore_outside",
+                "restore_read_dir"):
+        assert o[key][0] and "outside the folders this server may write to" in o[key][1], (key, o[key][1])
+    for key in ("backup_in_vault", "restore_into_vault", "restore_live"):  # vault is not under --allow-write-dir
+        assert o[key][0] and "write to" in o[key][1], (key, o[key][1])
+    assert not (lm / "documents" / "z.zip").exists()
+    assert sorted(p.name for p in files.rglob("*")) == before  # nothing written into a read-only folder
+    assert not (tmp_path / "x.lmvault.zip").exists() and not (tmp_path / "y.lmvault.zip").exists()
+    assert not (tmp_path / "r1").exists() and not (lm / "backups" / "r3").exists()
+    assert not o["backup_custom"][0] and (writable / "ok.lmvault.zip").is_file()
+    assert o["backup_over"][0] and "never overwrites" in o["backup_over"][1] and keep.read_bytes() == b"precious"
+    assert not o["restore_ok"][0] and (writable / "r4" / "vault.db").is_file()
+    assert not o["export_custom"][0]
+    assert not [p for p in writable.iterdir() if p.name.startswith((".tmp-", ".localmind-restore-"))]
+    assert o["status"]["writing_allowed_in"] == [str(writable.resolve())]
+
+
+def test_without_write_dirs_restore_is_refused_and_defaults_still_work(tmp_path: Path, files: Path):
+    async def fn(s: ClientSession) -> Any:
+        await call(s, "localmind_init")
+        b = await call(s, "localmind_backup")
+        e = await call(s, "localmind_export", format="json")
+        r = await call(s, "localmind_restore_backup", archive=data(b[1])["path"], target=str(tmp_path / "r"))
+        return b, e, r
+
+    b, e, r = run_session(tmp_path / "LM", fn, args=[])
+    assert not b[0] and not e[0]
+    assert r[0] and "--allow-write-dir" in r[1] and not (tmp_path / "r").exists()
+
+
+def test_symlinked_write_destination_pointing_outside_is_refused(tmp_path: Path):
+    writable = tmp_path / "writable"
+    writable.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = writable / "linked"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("creating symlinks needs Developer Mode or admin rights on this system")
+
+    async def fn(s: ClientSession) -> Any:
+        await call(s, "localmind_init")
+        return (await call(s, "localmind_backup", path=str(link / "b.lmvault.zip")),
+                await call(s, "localmind_export", format="json", folder=str(link)))
+
+    b, e = run_session(tmp_path / "LM", fn, args=["--allow-write-dir", str(writable)])
+    assert b[0] and "outside the folders this server may write to" in b[1]
+    assert str(outside) not in b[1]  # the link's real target is never disclosed
+    assert e[0] and list(outside.iterdir()) == []
+
+
+def _link_dir(link: Path, target: Path) -> None:
+    """A directory link: a symlink, or on Windows without symlink rights a junction (needs no special rights)."""
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi  # type: ignore[import-not-found]
+
+        _winapi.CreateJunction(str(target), str(link))
+
+
+@pytest.mark.parametrize("folder", ["backups", "exports"])
+def test_vault_folder_linked_outside_grants_no_implicit_write(tmp_path: Path, folder: str):
+    """If backups/ or exports/ is a link pointing outside the vault, following it must not authorise the outside."""
+    lm, outside = tmp_path / "LM", tmp_path / "outside"
+    outside.mkdir()
+
+    async def init(s: ClientSession) -> Any:
+        await call(s, "localmind_init")
+        return data((await call(s, "localmind_backup"))[1])["path"]
+
+    archive = Path(run_session(lm, init, args=[]))
+    (outside / "planted.lmvault.zip").write_bytes(archive.read_bytes())  # an archive outside the vault
+    shutil.rmtree(lm / folder)
+    _link_dir(lm / folder, outside)
+
+    async def attempts(s: ClientSession) -> Any:
+        if folder == "backups":
+            return {"default": await call(s, "localmind_backup"),
+                    "explicit": await call(s, "localmind_backup", path=str(lm / folder / "x.lmvault.zip")),
+                    "restore_from": await call(s, "localmind_restore_backup",
+                                               archive=str(lm / folder / "planted.lmvault.zip"),
+                                               target=str(tmp_path / "w" / "r"))}
+        return {"default": await call(s, "localmind_export", format="json"),
+                "explicit": await call(s, "localmind_export", format="json", folder=str(lm / folder / "e"))}
+
+    (tmp_path / "w").mkdir()
+    o = run_session(lm, attempts, args=["--allow-write-dir", str(tmp_path / "w")])
+    assert o["default"][0] and "link to a location outside the vault" in o["default"][1], o["default"]
+    assert o["explicit"][0] and "outside the folders this server may write to" in o["explicit"][1], o["explicit"]
+    for r in o.values():
+        assert str(outside) not in r[1]  # the link's target is never disclosed
+    if folder == "backups":
+        assert o["restore_from"][0] and not (tmp_path / "w" / "r").exists()
+    assert sorted(p.name for p in outside.iterdir()) == ["planted.lmvault.zip"]  # nothing new, no temp files
+
+    async def authorised(s: ClientSession) -> Any:  # an explicit --allow-write-dir still authorises it
+        if folder == "backups":
+            return await call(s, "localmind_backup", path=str(outside / "ok.lmvault.zip"))
+        return await call(s, "localmind_export", format="json", folder=str(outside / "ok"))
+
+    ok = run_session(lm, authorised, args=["--allow-write-dir", str(outside)])
+    assert not ok[0], ok
+    assert (outside / ("ok.lmvault.zip" if folder == "backups" else "ok")).exists()
+    assert not [p for p in outside.iterdir() if p.name.startswith(".tmp-")]
 
 
 # ---------------------------------------------------------------------------------------------- offline, optional

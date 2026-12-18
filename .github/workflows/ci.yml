@@ -35,7 +35,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install -e ".[dev]"
-      - run: ruff check src tests tools
+      - name: Lint and static security scan (Ruff, including the Bandit-derived S rules)
+        run: ruff check src tests tools
       - run: mypy && mypy tools
       - name: Licence audit (development environment)
         run: python tools/license_audit.py
@@ -195,11 +196,14 @@ jobs:
           uri=$(python -c "import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())" "$wheel")
           bin=bin; [ "$RUNNER_OS" = "Windows" ] && bin=Scripts
           failed=""   # a plain string, not an array: macOS ships bash 3.2
+          mkdir -p "$RUNNER_TEMP/freeze"   # exact package lists, audited for known vulnerabilities below
           check() {  # name, pip spec, smoke-test flag. Each install is checked even if an earlier one failed.
             echo "::group::$1"
             python -m venv "$RUNNER_TEMP/v-$1"
             py="$RUNNER_TEMP/v-$1/$bin/python"
             if "$py" -m pip install --quiet "$2" \
+               && "$py" -m pip freeze --exclude-editable | { grep -iv '^localmind' || true; } \
+                    > "$RUNNER_TEMP/freeze/$1.txt" \
                && "$py" tools/license_audit.py \
                && "$py" tools/smoke_test.py $3 --artifacts "$RUNNER_TEMP/smoke-artifacts/$1"; then
               echo "::endgroup::"
@@ -220,6 +224,20 @@ jobs:
             exit 1
           fi
           echo "All clean install checks passed"
+      - name: Dependency vulnerability audit (pip-audit, in its own environment)
+        # pip-audit and its dependencies never enter the environments being checked: it reads the exact package
+        # list frozen from each clean install. --no-deps --disable-pip: audit those pins, resolve nothing.
+        run: |
+          set -euo pipefail
+          bin=bin; [ "$RUNNER_OS" = "Windows" ] && bin=Scripts
+          python -m venv "$RUNNER_TEMP/pip-audit"
+          "$RUNNER_TEMP/pip-audit/$bin/python" -m pip install --quiet "pip-audit==2.10.1"
+          for f in "$RUNNER_TEMP"/freeze/*.txt; do
+            echo "::group::$(basename "$f" .txt)"
+            "$RUNNER_TEMP/pip-audit/$bin/python" -m pip_audit --requirement "$f" --no-deps --disable-pip \
+              --progress-spinner off
+            echo "::endgroup::"
+          done
       - name: Upload raw MCP output on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

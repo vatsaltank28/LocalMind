@@ -781,14 +781,19 @@ def skill_path() -> None:
 
 @app.command()
 def serve(allow_dir: Annotated[list[Path] | None, typer.Option(
-              "--allow-dir", help="Only let AI agents extract files from this folder (repeatable). "
-                                  "Default: any folder you can read.")] = None) -> None:
+              "--allow-dir", help="A folder AI agents may extract files from (repeatable). "
+                                  "Default: none; agents can search the vault but not read files.")] = None,
+          allow_write_dir: Annotated[list[Path] | None, typer.Option(
+              "--allow-write-dir", help="A folder AI agents may create backups, exports and restores in "
+                                        "(repeatable). Default: only the vault's backups/ and exports/.")] = None,
+          ) -> None:
     """Run the MCP server over stdio for AI agents (Claude Desktop, Claude Code, Cursor, ...)."""
     try:
         from localmind.mcp_server import serve as run_server
     except ImportError:
         fail('The MCP server needs the optional "mcp" extra.', hint='Install it with: pip install "localmind[mcp]"')
-    run_server(_state["home"], [str(d) for d in allow_dir] if allow_dir else None)
+    run_server(_state["home"], [str(d) for d in allow_dir] if allow_dir else None,
+               [str(d) for d in allow_write_dir] if allow_write_dir else None)
 
 
 # ---------------------------------------------------------------------------------------------- config

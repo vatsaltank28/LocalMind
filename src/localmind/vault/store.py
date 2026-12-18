@@ -404,14 +404,13 @@ class Vault:
         plan = self.plan_delete(doc_id)
         if not hmac.compare_digest(plan.confirm_token, confirm_token):
             raise LocalMindError("confirmation token does not match; call plan_delete again and confirm")
-        originals = [v.original_copy for v in self._versions(doc_id) if v.original_copy]
+        originals = [rel for v in self._versions(doc_id) if (rel := v.original_copy)]
         with self._tx() as c:
             c.execute("DELETE FROM documents WHERE id=?", (doc_id,))
         doc_dir = self.layout.document_dir(doc_id)
         if doc_dir.resolve().is_relative_to(self.layout.documents.resolve()) and doc_dir.exists():
             shutil.rmtree(doc_dir)
         for rel in originals:
-            assert rel is not None
             sha = Path(rel).name.split(".")[0]
             if self._original_refcount(sha) == 0:
                 self.layout.abs(rel).unlink(missing_ok=True)

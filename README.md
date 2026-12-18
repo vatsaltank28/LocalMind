@@ -25,8 +25,10 @@ Other everyday commands are `localmind search`, `library`, `collections`, `compa
 **For AI agents:** `pip install ".[mcp]"`, then `localmind serve --allow-dir <your notes folder>`
 starts a local MCP server with 16 tools (search, ask, compare, extract, library, backup, safe
 deletion and more). It is tested with the official MCP Python SDK client, not yet inside specific host
-apps. See [docs/mcp.md](docs/mcp.md). Start it with `--allow-dir` so agents can only read the
-folders you choose; without it they can read anything your operating-system account can.
+apps. See [docs/mcp.md](docs/mcp.md). Agents can read only the folders you pass with `--allow-dir`;
+without it they can search the vault but not read any files. **This default changed in Phase 8.3:**
+existing MCP setups must add `--allow-dir`. Writing is a separate permission (`--allow-write-dir`); by
+default agents write only to the vault's own backup and export folders. See [docs/security.md](docs/security.md).
 
 **Agent Skill:** [`skills/localmind/`](skills/localmind/SKILL.md) teaches an AI agent to use the vault
 well: search before answering, cite the page, slide, cell or line for every claim, keep evidence apart

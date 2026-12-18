@@ -76,10 +76,11 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
-ignore = ["S101", "S603", "S607"]
-
+# Security rules (S, from Bandit) apply in full to the library in src/. Exceptions are per folder only:
+# test code asserts and runs subprocesses by design, and the CI tools run fixed local commands.
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "B"]
+"tools/*" = ["S101", "S603", "S607"]
 
 [tool.mypy]
 python_version = "3.11"

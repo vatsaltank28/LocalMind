@@ -41,7 +41,7 @@ installed) or `[✗]` (a failure). A check is only shown as passed when it was a
 | `localmind restore ARCHIVE [--target DIR] [--overwrite] [--verify-only]` | Verify an archive and restore it |
 | `localmind delete ID [--confirm TOKEN]` | Delete a document in two steps. The original file is never touched |
 | `localmind skill install --client claude-code\|codex [--project]` / `--dest DIR`, `localmind skill path` | Install the bundled Agent Skill into an agent's skills folder; never overwrites without `--force` (the old copy is moved aside, never deleted). The new copy is built in a staging folder and swapped in only when complete. If the swap fails (on Windows, usually because a program has a file in the old copy open), the old copy is put back. If even that fails, the error names the folder where the old copy is still intact |
-| `localmind serve [--allow-dir DIR]` | Run the MCP server over stdio for AI agents (needs the `mcp` extra; see [mcp.md](mcp.md)) |
+| `localmind serve [--allow-dir DIR] [--allow-write-dir DIR]` | Run the MCP server over stdio for AI agents (needs the `mcp` extra; see [mcp.md](mcp.md)). Agents may read files only inside `--allow-dir` folders; with none, file access is denied. `--allow-write-dir DIR` separately lets agents create backups, exports and restores there (default: only the vault's `backups/` and `exports/`; restore refused) |
 | `localmind status [--check]` | Show vault size, location, optional features and health |
 | `localmind config show\|get\|set\|path` | Read or change `config.toml`. Values are validated before saving. `set` rewrites the file and drops hand-written comments |
 

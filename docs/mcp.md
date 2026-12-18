@@ -4,16 +4,22 @@ LocalMind includes a **local stdio** MCP server, so AI agents can search the use
 evidence and add files. It is a thin adapter over the same service layer the CLI uses. There is no
 remote or HTTP transport, and the server never needs the network.
 
-> **Recommended:** always start the server with `--allow-dir`. Without it, an agent can ask the
-> server to read any file your operating-system account can read.
+> **Behaviour change (Phase 8.3): file access is denied by default.** Without `--allow-dir` the server
+> cannot extract or restore files from any folder; before Phase 8.3 it could read any file your account
+> could read. **Existing setups must add `--allow-dir`** for each folder agents may read, in the `args` of
+> the client's MCP configuration. Search, ask, compare, status, collections, documents, backup and export
+> keep working without it. Writing is a separate permission: backup and export go to the vault's own
+> `backups/` and `exports/` folders unless you add `--allow-write-dir`, which restore always needs.
+> `--allow-dir` never grants writing. See [security.md](security.md).
 
 ## Install and run
 
 ```bash
 pip install "localmind[mcp]"        # the MCP SDK brings a web stack, so it is an optional extra
 localmind init
-localmind serve                     # speaks MCP on stdin/stdout; logs go to stderr
-localmind serve --allow-dir "D:\Notes" --allow-dir "D:\College"   # recommended: limit what agents can read
+localmind serve --allow-dir "D:\Notes" --allow-dir "D:\College"   # agents may read only these folders
+localmind serve --allow-dir "D:\Notes" --allow-write-dir "D:\LocalMind-out"   # plus custom backup/export/restore
+localmind serve                     # no folders: agents can use the vault but not add or restore files
 ```
 
 The server uses the same vault as the CLI: `--home DIR` (`localmind --home DIR serve`), then
@@ -97,10 +103,19 @@ outside the machine.
     copy is ever removed.
 - **No overwrites.** No tool replaces a vault, a backup file or a non-empty folder. Replacing the live
   vault is possible only with the CLI: `localmind restore --overwrite`.
-- **Limiting readable folders.** By default an agent can ask the server to extract any file the user
-  can read. That's convenient, but a prompt-injected agent could pull in sensitive files such as keys
-  or credentials. Start the server with `--allow-dir` to limit extraction to chosen folders. Paths are
-  fully resolved, so symlinks pointing outside are refused.
+- **Readable folders: deny by default.** An agent can ask the server to extract or restore only files
+  inside an `--allow-dir` folder (restore also accepts the vault's own `backups/` folder). With no
+  `--allow-dir`, every such request is refused with a message explaining how to add one: an empty list
+  never means "anywhere". This stops a prompt-injected agent from pulling in keys or credentials. Paths
+  are fully resolved and compared by path components, so `..`, sibling folders with the same prefix,
+  and symlinks or junctions pointing outside are refused. `localmind_status` lists the allowed folders.
+  A refusal names the path exactly as the agent gave it, so it never reveals where a symlink points.
+- **Writable folders: a separate permission.** Backup and export create new files only in the vault's own
+  `backups/` and `exports/` folders, or in an `--allow-write-dir` folder. Restore needs an
+  `--allow-write-dir` folder. Destinations inside the live vault are refused, and `--allow-dir` never
+  grants writing. `localmind_status` lists them as `writing_allowed_in`. If the vault's `backups/` or
+  `exports/` is a link pointing outside the vault, LocalMind refuses to write through it: only
+  `--allow-write-dir` can authorise a folder outside the vault.
 - **Offline.** Startup loads no embedding model and needs no OCR. A test runs the server with every
   non-loopback connection and DNS lookup blocked, records any attempt, and confirms that none happen.
   A control test confirms the block does catch a real download.

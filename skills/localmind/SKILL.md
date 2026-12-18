@@ -24,7 +24,9 @@ may have saved.
 
 - **MCP tools available** (names start with `localmind_`): use them. `localmind_ask` is the same as
   `localmind ask`, `localmind_search` is the same as `localmind search`, and so on (see
-  [references/commands.md](references/commands.md)).
+  [references/commands.md](references/commands.md)). If the server refuses a path ("no folders it may
+  read" or "outside the folders"), tell the user which folder to add with `--allow-dir` and stop. Never
+  read that file another way (shell, `localmind extract`): the user decides what agents may read.
 - **Otherwise, use the shell.** Run `localmind status --format json`.
   - Exit 0 means it is ready.
   - A "No LocalMind vault" error means: offer to run `localmind init`.

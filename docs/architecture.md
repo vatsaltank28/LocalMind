@@ -89,13 +89,13 @@ Citations are rendered only from stored `SourceRef`s. The presenter has no way t
 - **Output budget:** `mode` (compact by default), `limit`, `max_chars`, `max_tokens` (estimated as chars/4). Duplicate excerpts are suppressed. Every response says whether results were cut off and how to get more (`offset`, a larger `limit`, or `get_document`).
 - **`ask` does not run an LLM.** It returns a ranked evidence pack with citations, and the calling agent writes the answer. This keeps LocalMind model-independent and offline.
 
-## Security model (summary; full threat model in docs/security.md during Phase 8)
+## Security model (summary; full threat model with tests and known limits in [security.md](security.md))
 
 | Threat | Mitigation |
 |---|---|
 | Prompt injection inside documents | Extracted text is returned inside `<untrusted_content source="…">` blocks with a fixed notice. The skill tells the agent to treat it as data. No tool's behaviour depends on document text. |
-| Path traversal, or MCP reading arbitrary files | MCP and skill requests must resolve inside `allowed_dirs` (empty by default; the user adds directories). `..`, UNC/device paths, and symlink or junction escapes are rejected. |
-| Malicious or huge files | Limits on file size, PDF pages, image pixels (decompression bombs), spreadsheet cells, JSON depth and video duration. Parse timeouts. No archives are unpacked. |
+| Path traversal, or MCP reading arbitrary files | Deny by default: MCP extraction and restore must resolve inside an `--allow-dir` folder. With none, every file request is refused (an empty list never means "anywhere"). `..`, UNC/device paths, and symlink or junction escapes are rejected. Writing is a separate permission: agents create files only in the vault's `backups/`/`exports/` or an `--allow-write-dir` folder. The CLI, run by the user, is unrestricted. |
+| Malicious or huge files | Limits on file size, PDF pages, image pixels (decompression bombs), spreadsheet cells, JSON depth and video duration. No archives are unpacked. (Parse timeouts are not implemented yet; see security.md.) |
 | Destructive operations | Two-step deletion: a dry run returns a single-use confirmation token. The CLI asks interactively unless `--yes` is given. Restore makes an automatic backup first. |
 | Data leaving the machine | No network code in core. External providers need both a config setting and a per-call opt-in, and every result they produce is labelled. |
 | Leaks through logs | Logs record ids, sizes and timings, never document text or secrets. |
