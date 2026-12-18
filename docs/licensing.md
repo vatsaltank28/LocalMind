@@ -1,14 +1,14 @@
 # Licensing decisions
 
-Status: **Phase 1, proposed.** Checked on 2026-12-17 against the packages installed in the development virtual environment (Windows, Python 3.13), using `pip-licenses` and the license files shipped inside each wheel.
+Status: **in force.** LocalMind is licensed under Apache-2.0 (`LICENSE`, `NOTICE`, declared in `pyproject.toml`). Every dependency's licence is checked automatically in CI on Windows, Linux and macOS (see "Automated licence audit" below). The inventory was first built on 2026-12-17 from the installed packages and the licence files shipped inside each wheel.
 
 ## Project licenses
 
 | Part | License |
 |---|---|
 | Source code, tests, scripts, skill files | Apache-2.0 |
-| Original documentation in `docs/` | CC-BY-4.0 (stated in `docs/LICENSE`) |
-| Contributions | Inbound = outbound under Apache-2.0 §5. No CLA. DCO sign-off (`git commit -s`) is requested. |
+| Original documentation in `docs/` | Apache-2.0, like the rest of the repository. (CC-BY-4.0 was proposed in Phase 1, but no `docs/LICENSE` file was ever added.) |
+| Contributions | Inbound = outbound under Apache-2.0 §5. No CLA. |
 
 ## PDF backend decision
 
@@ -24,7 +24,7 @@ Status: **Phase 1, proposed.** Checked on 2026-12-17 against the packages instal
 
 **Phase 5 re-check (CLI):** a clean virtual environment with only the built `localmind` wheel installed contains 28 packages. Compared with Phase 2 it adds typer 0.29 (MIT), rich (MIT), markdown-it-py (MIT), mdurl (MIT), Pygments (BSD-2-Clause), shellingham (ISC), annotated-doc (MIT) and colorama (BSD-3-Clause; pulled in by typer). **Click is not installed as a separate package:** typer 0.29 ships an adapted copy of Click 8.3.1 inside `typer/_click/`, together with Click's BSD-3-Clause licence file (Copyright 2014 Pallets). The core install takes about 115 MB in `site-packages` on Windows, most of it pypdfium2's PDFium binary and lxml.
 
-The full list, including packages that later phases add:
+The full list, including the packages the optional extras add:
 
 | Package | License | Notes |
 |---|---|---|
@@ -47,28 +47,26 @@ The full list, including packages that later phases add:
 
 **Binaries bundled in the pypdfium2 wheel** (license files are in `pypdfium2-*.dist-info/licenses/BUILD_LICENSES/`): PDFium (BSD-3), pdfium-binaries (MIT), abseil (Apache-2.0), AGG 2.3 (BSD-style), dragonbox (Apache-2.0 with LLVM exception / Boost), fast_float (MIT/Apache-2.0), FreeType (FTL), HarfBuzz (MIT), Highway (Apache-2.0/BSD-3), ICU (Unicode), Little CMS (MIT), libjpeg-turbo (IJG/BSD-3/zlib), OpenJPEG (BSD-2), libpng (libpng), libtiff (libtiff), simdutf (Apache-2.0/MIT), zlib (zlib). The **musl Linux** wheels also bundle libgcc/libstdc++ (GPL-3.0 **with the GCC Runtime Library Exception**, which allows this use). The scan found no GPL or AGPL code without an exception in the core chain.
 
-**Result: the core chain is compatible with distributing LocalMind under Apache-2.0.** Attribution is still required: the NOTICE and THIRD_PARTY_NOTICES files will list these packages, and LocalMind redistributes none of their files itself (pip installs them).
+**Result: the core chain is compatible with distributing LocalMind under Apache-2.0.** LocalMind redistributes none of these packages' files itself (pip installs them, with their own licence files). They are listed, with their licences, in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Optional extras
 
 | Extra | Packages | License | Notes |
 |---|---|---|---|
-| `mcp` | mcp, mcp-types (MIT), plus starlette, uvicorn, sse-starlette, httpx2/httpcore2, idna (BSD-3), python-multipart, opentelemetry-api (Apache-2.0), PyJWT, anyio, h11, jsonschema, referencing, rpds-py, attrs (MIT), pywin32 (PSF, Windows only) | All permissive | Checked from the installed environment |
 | `ocr` | pytesseract 0.3.13 (+ packaging: Apache-2.0 OR BSD-2-Clause) | Apache-2.0 | **Verified in Phase 2** with a clean install. The Tesseract engine (Apache-2.0, tested with 5.4.0) is a separate program the user installs. It is not bundled. |
-| `video` | faster-whisper, ctranslate2, onnxruntime, tokenizers, huggingface-hub | MIT / MIT / MIT / Apache-2.0 / Apache-2.0 (from upstream; **to verify when installed in Phase 10**) | Whisper model weights are MIT. They are downloaded on first use, so this is the one opt-in network step. |
-| — | FFmpeg | LGPL-2.1+, or GPL if built with GPL components | **Not bundled and not linked.** It's called as a separate program on the user's PATH, so LocalMind's license is not affected. The docs will say so. |
 | `mcp` | mcp 2.3.0 and mcp-types (MIT), anyio, attrs, jsonschema, referencing, rpds-py, PyJWT, h11, truststore (MIT), starlette, sse-starlette, uvicorn, httpx2, httpcore2, idna, click (BSD-3-Clause), opentelemetry-api, python-multipart (Apache-2.0), pywin32 on Windows (PSF) | **Verified in Phase 6** with a clean install of `localmind[mcp]` (49 packages in total) | All permissive. Kept out of the core because the SDK brings a web stack that the stdio server does not use. |
-| `semantic` | fastembed 0.10 (Apache-2.0), onnxruntime (MIT), numpy (BSD-3 and others), tokenizers, huggingface_hub, requests, hf-xet, flatbuffers (Apache-2.0), protobuf, fsspec (BSD-3), loguru, mmh3, filelock, urllib3, PyYAML, py_rust_stemmers (MIT; its metadata says UNKNOWN but its bundled LICENSE file is MIT), **certifi and tqdm (MPL-2.0)** | **Verified in Phase 4** with a clean install (48 packages in total, including core) | MPL-2.0 is file-level copyleft. Using these packages unmodified, installed separately by pip, places no obligations on LocalMind's code. **Default model:** `BAAI/bge-small-en-v1.5`, downloaded as `Qdrant/bge-small-en-v1.5-onnx-Q`, both **MIT** according to their Hugging Face model metadata. The model is downloaded only on explicit opt-in, never bundled. |
+| `semantic` | fastembed 0.10 (Apache-2.0), onnxruntime (MIT), numpy (BSD-3 and others), tokenizers, huggingface_hub, requests, hf-xet, flatbuffers (Apache-2.0), protobuf, fsspec (BSD-3), loguru, mmh3, filelock, urllib3, PyYAML, py_rust_stemmers (MIT; its metadata says UNKNOWN but its bundled LICENSE file is MIT), **certifi and tqdm (MPL-2.0)** | **Verified in Phase 4** with a clean install (48 packages in total, including core) | MPL-2.0 is file-level copyleft. Using these packages unmodified, installed separately by pip, places no obligations on LocalMind's code. **Default model:** `BAAI/bge-small-en-v1.5`, downloaded as `Qdrant/bge-small-en-v1.5-onnx-Q`, both **MIT** according to their Hugging Face model metadata. The model is downloaded only on explicit opt-in, never bundled. **Other models** chosen with `embedding_model` carry their own licences, some non-commercial; see the embedding model licensing warning at the top of [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). |
+
+**Not an extra today:** there is no `video` extra and no video or audio code. If video support is ever built,
+its candidates (faster-whisper, ctranslate2, onnxruntime, tokenizers, huggingface-hub; FFmpeg as a separate
+program, which is LGPL-2.1+ or GPL depending on the build) must be reviewed and added to the audit policy
+before release. Their licences have not been verified from an install.
 
 ## Development-only tools (not shipped)
 
 pytest, pluggy, iniconfig (MIT), ruff (MIT), mypy, mypy_extensions, librt, ast_serialize (MIT), pathspec (**MPL-2.0**, a mypy dependency, file-level copyleft that is fine for development tooling we don't distribute), reportlab (BSD, used to build test PDFs), pip-licenses (MIT), pip-audit (Apache-2.0).
 
-## CI enforcement (Phase 8)
-
-A CI job installs the core and `[mcp]` extra in a clean environment and fails if `pip-licenses` reports any license outside an allow-list (MIT, BSD, Apache-2.0, ISC, PSF, MIT-CMU/HPND, MIT-0, Unlicense, Zlib). Exceptions must be added to the list and explained there.
-
-## Automated licence audit (Phase 8.1)
+## Automated licence audit (enforced in CI)
 
 `tools/license_audit.py` checks every installed distribution against `tools/license-policy.json`. It uses only
 the standard library, so CI runs it inside each clean install: core, `ocr`, `semantic`, `mcp`, the source
@@ -87,7 +85,7 @@ archive, and the development environment.
 - declares a licence different from the reviewed one;
 - declares no recognisable licence and was not reviewed by hand.
 
-**Packaging tools (Phase 8.2.4):** `pip`, `setuptools` and `wheel` are installed by `python -m venv` itself, not
+**Packaging tools:** `pip`, `setuptools` and `wheel` are installed by `python -m venv` itself, not
 by LocalMind. Python 3.11 environments include setuptools, and setuptools 79.0.1 declares no licence the audit can
 recognise. These three are skipped only while nothing else installed requires them. LocalMind's own requirements
 count, extras included. A third-party package's optional extras don't count, and the three tools don't count as
@@ -99,10 +97,10 @@ Unrecognised licences still fail for every other package. Regression tests are i
   reviewed above.
 - `py-rust-stemmers`: its metadata has no licence field; the licence file it ships is MIT.
 
-**Verified on Windows (Python 3.13):** all six environments pass. Three deliberately broken policies each
-fail with exit code 1: a package removed, a licence changed to GPL-3.0-only, and a manual review removed.
-
-**Not yet verified:** Linux and macOS may install packages that Windows does not (and Windows installs
-`pywin32`, `colorama` and `win32-setctime`, which they do not). Any such package fails the audit until it is
-reviewed.
+**Verified on all three operating systems:** CI runs the audit in the development environment and in every
+clean install (core, `ocr`, `semantic`, `mcp`, source archive) on Windows, Ubuntu and macOS with Python 3.11,
+3.12 and 3.13. It passed in every Phase 8 CI run, most recently run `50283079134` on `1995de6`. Platform-only
+packages (`pywin32`, `colorama` and `win32-setctime` on Windows) are in the reviewed inventory. Three
+deliberately broken policies each fail with exit code 1: a package removed, a licence changed to
+GPL-3.0-only, and a manual review removed.
 

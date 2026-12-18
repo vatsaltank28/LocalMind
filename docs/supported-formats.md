@@ -1,7 +1,10 @@
 # Supported formats
 
-Status as of Phase 2 (extraction engine). Every row is covered by automated tests in `tests/`.
-Video is planned for a later, optional phase and is **not** supported yet.
+These are the formats LocalMind extracts today. Every row is covered by automated tests in `tests/`.
+
+**Not supported:** video and audio files (no extractor exists), the old binary Office formats (`.doc`,
+`.ppt`, `.xls`), and archives such as `.zip`. Inside a folder, unsupported files are skipped and counted in the import report; a file named directly is
+refused with an error.
 
 | Format | Extensions | What is extracted | Source reference | Library |
 |---|---|---|---|---|
@@ -38,15 +41,18 @@ You also need the Tesseract program:
 
 Lookup order: `LOCALMIND_TESSERACT_CMD`, then PATH, then the fixed locations above (Windows and macOS only; on Linux, PATH only). LocalMind never searches the disk or installs Tesseract itself. To use a non-standard location, set `LOCALMIND_TESSERACT_CMD` to the executable's path. For other languages, install the Tesseract language pack and pass `Limits(ocr_lang="deu")` (or `"eng+hin"`, etc.).
 
-**What OCR can and cannot do:** it reads printed text it can see. It doesn't describe photos, diagrams or charts, and handwriting accuracy is poor. Visual descriptions will need an opt-in vision provider (a later phase).
+**What OCR can and cannot do:** it reads printed text it can see. It doesn't describe photos, diagrams or charts, and handwriting accuracy is poor. Visual descriptions are not available; that would need an opt-in vision provider, which is not built.
 
-## Known limitations (v0.1 extraction engine)
+## Known limitations
+
+All limitations across LocalMind are also collected in [limitations.md](limitations.md).
 
 - **PDF:** reading order follows PDFium's text order, so multi-column layouts may interleave. Table text appears both in the page text and as a structured table. This is intentional: the page text keeps everything, and the table keeps the structure.
-- **PDF:** embedded images are counted but not saved or OCRed unless the page has no text layer. Saving images needs the vault (Phase 3).
+- **PDF:** embedded images are counted (`image_count`) but not saved, and not OCRed unless the page has no text layer. Neither the extractor nor the vault stores images.
 - **PDF:** heading detection is a font-size heuristic and can miss headings set in body size, or count large callouts as headings.
 - **DOCX:** footnotes, endnotes and comments are not extracted. A warning says when they are present.
 - **PPTX:** pictures on slides are not OCRed. A warning gives the count.
 - **XLSX:** formula cells show the value last saved by the spreadsheet application. Merged cells, charts and comments are not extracted. `.xls` (the old binary format) is not supported.
 - **Encodings:** non-UTF-8 text is detected heuristically. A warning names the detected encoding so you can check accented characters.
-- **Timeouts:** parsing has size and structure limits but no wall-clock timeout yet. Isolating parsers in a subprocess is planned for Phase 8.
+- **No time limit:** parsing has size and structure limits but no per-file time limit, and parsers run in the calling process (they are not isolated in a subprocess). A crafted file within the limits could still be slow to parse.
+- **Speed and memory:** PDF extraction takes about 0.15 s per page on the benchmark machine (a 500-page PDF took 77 s), and text extraction uses about 4.4× the file size in memory. See [performance.md](performance.md).

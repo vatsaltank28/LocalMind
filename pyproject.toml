@@ -9,11 +9,11 @@ description = "Your files. Your memory. Any AI. Local-first file extraction and 
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-license-files = ["LICENSE", "NOTICE"]
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "LocalMind contributors" }]
 keywords = ["ai", "agent-skills", "mcp", "ocr", "pdf", "local-first", "knowledge-base", "extraction"]
 classifiers = [
-  "Development Status :: 2 - Pre-Alpha",
+  "Development Status :: 3 - Alpha",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
@@ -36,6 +36,12 @@ dependencies = [
   "typer>=0.12",
   "rich>=13.7",
 ]
+
+[project.urls]
+Homepage = "https://github.com/vatsaltank28/LocalMind#readme"
+Source = "https://github.com/vatsaltank28/LocalMind"
+Issues = "https://github.com/vatsaltank28/LocalMind/issues"
+Changelog = "https://github.com/vatsaltank28/LocalMind/blob/main/CHANGELOG.md"
 
 [project.scripts]
 localmind = "localmind.cli:main"
@@ -67,7 +73,8 @@ packages = ["src/localmind"]
 "skills/localmind" = "localmind/_skill/localmind"
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "skills", "tests", "tools", "docs", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
+include = ["src", "skills", "tests", "tools", "docs", "README.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md",
+           "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "pyproject.toml"]
 
 [tool.ruff]
 line-length = 120

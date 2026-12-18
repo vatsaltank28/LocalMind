@@ -1,7 +1,9 @@
 # Security and threat model
 
-Status: Phase 8.3. This page lists what LocalMind defends against, where each defence is implemented, and
-which test proves it. It also says plainly what is **not** defended.
+Status: current as of milestone `v0.1.0-phase8.4` (security hardening in Phase 8.3, temporary-file
+ownership in Phase 8.4). This page lists what LocalMind defends against, where each defence is implemented,
+and which test proves it. It also says plainly what is **not** defended. All limitations, including
+non-security ones, are collected in [limitations.md](limitations.md).
 
 **The principle:** LocalMind exposes only files the user has explicitly authorised, never everything the
 connected AI agent, or the operating-system account, could reach.
@@ -55,6 +57,7 @@ directly.
 | Zip-slip and links in backup archives | Before extraction every member name is checked (no absolute, drive, backslash or `..` paths), symlink members are refused, and the manifest must list exactly the archive's members with matching SHA-256. Each destination is re-checked to stay inside the staging folder. | `vault/portable.py` | `test_vault.py::test_restore_rejects_unsafe_archives`, `test_restore_detects_damaged_backup` |
 | Data leaving the machine | No network code in the core. The only download (the semantic model) needs `allow_download=true` on that call. | whole package | `test_mcp.py::test_server_is_fully_offline` (every non-loopback connect and DNS lookup recorded), `test_network_guard_is_active_control`, `test_cli.py::test_ordinary_operations_make_no_network_calls`, `test_vault.py::test_vault_operations_make_no_network_calls`, `test_retrieval.py::test_retrieval_is_offline` |
 | Leaks through logs | Logs record hash prefixes, extractor names, sizes and timings, never document text, file names or folder names. The MCP server logs to stderr at WARNING. | `engine.py` | `test_security.py::test_logs_never_contain_document_text_or_names` |
+| **Repair deleting a temporary file another process is still writing** | Every temporary file is created only after its writer creates and locks a `<temp>.owner` sidecar (`msvcrt.locking` on Windows, `flock` elsewhere), and the lock is held until the temporary file is gone. `check(repair=True)` removes a temporary file only if it can take that lock without waiting. Held lock: kept, reported as in use. Lock check fails unexpectedly: kept, reported. No sidecar (older versions, other programs): kept, reported, never deleted. Age is never used as evidence. The writer re-checks that its sidecar is still the same file (`st_dev`, `st_ino`) after locking, closing the gap between creating and locking it. Used by every atomic write, the extraction cache, original copies and backups. Database and manifest repair continue when cleanup is skipped. | `tempfiles.py`, `vault/store.py` (`check`) | `test_tempfiles.py` (real processes and real OS locks: writers killed after creating the sidecar, after locking and after creating the temporary file; a live writer; repair racing the writer; unexpected lock errors; POSIX-only tests for the sidecar re-check and for unlinking while locked, run on Linux and macOS in CI) |
 | Vault corruption on network storage | Vaults on detectable network filesystems are refused (see [vault.md](vault.md)). | `vault/` | `test_portability.py::test_vault_refused_on_network_storage` and related |
 | Vulnerable dependencies | CI runs `pip-audit` 2.10.1 on the exact package list of every clean install (core, `ocr`, `semantic`, `mcp`, source archive) on all 9 OS and Python combinations. It runs in its own environment, so it never adds packages to the ones being checked. | `.github/workflows/ci.yml` | CI job "Build and clean-install", step "Dependency vulnerability audit" |
 | Unsafe code patterns | Ruff's `S` rules (ported from Bandit) apply in full to `src/`. Exceptions exist only for `tests/` and `tools/` (asserts, fixed local subprocess calls). The library makes no subprocess calls of its own; pytesseract starts Tesseract. | `pyproject.toml` | CI job "Lint, types, licences" |
@@ -79,12 +82,17 @@ directly.
   files directly. LocalMind cannot prevent that: the shell belongs to the host app, whose permission
   settings decide what the agent may run. The skill tells agents to report a refused path to the user and
   never read it another way.
+- **Windows releases a killed process's locks shortly after it exits, not instantly.** A repair run in that
+  moment reports the temporary file as in use and keeps it; the next repair removes it.
+- **Temporary files from before Phase 8.4 have no ownership sidecar,** so repair keeps them and asks you to
+  delete them by hand once no LocalMind process is running.
 - **macOS network volumes** and cloud-sync folders are not detected as network storage.
 - **`pip-audit` reports known vulnerabilities only.** It cannot find unknown ones and depends on its
   advisory databases being current.
 
 ## Reporting a vulnerability
 
-Please don't open a public issue. A `SECURITY.md` with a private reporting channel is planned for Phase 9.
-GitHub's private vulnerability reporting is **not yet enabled** on the repository (checked 2026-12-18); the
-maintainer can turn it on under Settings → Code security.
+Please don't disclose a vulnerability publicly. A private reporting channel has not been set up yet: GitHub's
+private vulnerability reporting is **not enabled** on the repository (checked 2026-12-18), and there is no
+security contact address. [SECURITY.md](../SECURITY.md) explains how to request a private channel without
+disclosing details.

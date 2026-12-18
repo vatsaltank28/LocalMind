@@ -1,0 +1,124 @@
+# Changelog
+
+All notable changes to LocalMind are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+**No version of LocalMind has been released yet.** The package version is `0.1.0.dev0`. The milestone tags
+(`v0.1.0-phase8.1`, `v0.1.0-phase8.4`) mark verified development checkpoints, not releases. Dates are Git
+commit dates.
+
+## [Unreleased]
+
+Everything below is the development history leading towards `0.1.0`, newest first.
+
+### Phase 8.4: performance and reliability (2026-12-18, `1995de6`, milestone `v0.1.0-phase8.4`)
+
+- **Batch imports** write each collection manifest once, at the end, instead of after every file. That
+  removed quadratic work: about 35% faster first import at 1,000 documents, measured.
+- **Document listing** uses one SQL query instead of one per document.
+- **Manifest checks:** `check()` compares the full content of `collection.json` with the database, so a stale
+  manifest left by an interrupted batch is detected. `check(repair=True)` rewrites it immediately, also
+  inside a batch.
+- **Keyword search:** an exact ASCII fast path for accent folding, and candidate text tokenised once.
+  Results are identical; search was about 4–5× faster in the benchmark.
+- **Restore** resolves the staging folder once and creates each folder once, about 20% faster. Every archive
+  member's destination is still checked.
+- **Temporary files** now carry a locked `.owner` sidecar. `check(repair=True)` removes only files whose
+  writer has provably gone, and keeps and reports files that are in use, have no sidecar, or can't be
+  checked. Real-process crash tests run on Windows, Linux and macOS.
+- **`CheckReport` has a `notes` field** for files deliberately left alone.
+- `tools/benchmark.py` (standard library only, with deterministic generated datasets), recorded results in
+  `benchmarks/`, and `docs/performance.md`.
+
+### Phase 8.3: security hardening (2026-12-18, `9a77f7c`)
+
+- **Changed: the MCP server reads no files without `--allow-dir`.** An empty allowlist is never treated as
+  "anywhere". Vault search and retrieval keep working, and the CLI is unchanged.
+- **Writing is a separate permission** (`--allow-write-dir`). Backup and export go only to the vault's own
+  `backups/` and `exports/` folders (only while they resolve inside the vault) or an allowed folder.
+  Restore needs `--allow-write-dir`.
+- Refusals name the path as given, never a symlink's resolved target.
+- Restore checks that its archive comes from an allowed folder.
+- Ruff's `S` (Bandit) rules apply in full to `src/`. `pip-audit` checks every clean install in CI.
+- `docs/security.md` added: the threat model, with the tests that prove each defence.
+
+### Phase 8.2: portability and CI coverage (2026-12-18, `89dc16a` to `e27b508`)
+
+- **Source identity** follows each filesystem's real case and Unicode rules.
+- **Restore never damages an existing vault:** a failed move-in rolls back, and a failed rollback names the
+  intact `.pre-restore-*` folder.
+- **Vaults on detectable network storage are refused.**
+- **CI:** a 3×3 cross-OS backup/restore matrix (`tools/portability_check.py`).
+- **Tesseract on macOS** is found in Homebrew's fixed locations when PATH is minimal.
+- **Safer skill replacement:** `localmind skill install --force` swaps the new copy in atomically, with
+  rollback.
+- **CI:** build and clean install on all 9 OS and Python combinations. The MCP smoke test makes a real
+  `tools/call`.
+- **Licence audit:** `pip`, `setuptools` and `wheel` are skipped only while nothing installed requires
+  them.
+- Documentation and compatibility updates.
+
+### Phase 8.1: CI foundation and licence audit (2026-12-17, `1fa5d80`, `82a3831`, milestone `v0.1.0-phase8.1`)
+
+- **GitHub Actions CI:**
+  - tests on Windows, Ubuntu and macOS with Python 3.11–3.13;
+  - Ruff, mypy, and official `skills-ref` validation;
+  - wheel and source-archive builds with a clean-install smoke test for each extra;
+  - least-privilege permissions, with actions pinned by SHA.
+- `tools/license_audit.py` and `tools/license-policy.json`: an approved-licence list and a reviewed
+  inventory. Nothing is approved automatically.
+- `tools/smoke_test.py`: a smoke test of the installed command, including MCP `initialize` and `tools/list`.
+
+### Phase 7: Agent Skill (2026-12-17, `2021307`, `8cdeebe`)
+
+- `skills/localmind/`: `SKILL.md` and its references. It teaches agents to retrieve before answering, cite
+  exactly what LocalMind returns, treat file content as untrusted, and ask before deleting.
+- `localmind skill install` (`--client claude-code|codex`, `--project`, `--dest`) and `localmind skill path`.
+- Validated with the official `skills-ref` validator, and used in two real Claude Code headless runs.
+
+### Phase 6: MCP server (2026-12-17, `e993f79`)
+
+- `localmind serve` (the `mcp` extra) exposes 16 tools over local stdio, with schema-validated parameters and
+  tool annotations.
+- A shared service layer used by both the CLI and the MCP server.
+- Two-step deletion with a token, no overwriting, and no model download unless explicitly allowed.
+
+### Phase 5: command-line interface (2026-12-17, `df6cde1`)
+
+- Commands: `init`, `extract`, `search`, `ask`, `compare`, `index`, `library`, `collections`, `export`,
+  `backup`, `restore`, `delete`, `status` and `config`, built with Typer and Rich.
+- `--format text|markdown|json`, non-interactive defaults, and clear exit codes.
+
+### Phase 4: retrieval and output (2026-12-17, `f723ed3`)
+
+- `search()` and `ask()` return evidence grouped by document, with verbatim excerpts and source references.
+  `ask()` runs no language model.
+- Ranking by coverage and BM25, with exact phrases, duplicate suppression, and filters for collection, file
+  type, document and import date.
+- Output modes (compact, standard, detailed, full) with character and estimated-token budgets.
+- Optional semantic and hybrid search (FastEmbed, `bge-small-en-v1.5`), with the model downloaded only on
+  explicit opt-in.
+- Excerpts are wrapped in escaped `<untrusted_content>` blocks.
+
+### Phase 3: local knowledge vault (2026-12-17, `cea4280`)
+
+- SQLite (WAL) as the single source of truth, with an FTS5 full-text index.
+- Collections, SHA-256 deduplication and versioned reprocessing.
+- Regenerable Markdown and JSON files, and append-only schema migrations with a backup taken before each one.
+- Two-step deletion with an HMAC token. Originals are never touched.
+- Checksummed `.lmvault.zip` backups; verified, zip-slip-safe restore; Markdown and JSON export.
+
+### Phase 2: extraction engine (2026-12-17, `7f5f645`)
+
+- **Formats:** PDF, DOCX, PPTX, XLSX, TXT, Markdown, CSV and JSON, plus images with optional OCR via
+  Tesseract.
+- **Provenance:** a source reference (page, slide, cell range, row or line range, heading path, or region)
+  on every section.
+- **Extraction cache:** SHA-256 hashing, so unchanged files are not extracted again.
+- **Limits:** on size, pages, pixels, cells, JSON depth and zip bombs. Hitting one becomes a warning and a
+  `partial` status.
+
+### Phase 1: architecture and licensing (2026-12-17, `82f8857`)
+
+- Architecture, compatibility research and licensing decisions (Apache-2.0, with a permissive dependency
+  chain).

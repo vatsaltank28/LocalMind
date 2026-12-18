@@ -789,7 +789,7 @@ def serve(allow_dir: Annotated[list[Path] | None, typer.Option(
               "--allow-write-dir", help="A folder AI agents may create backups, exports and restores in "
                                         "(repeatable). Default: only the vault's backups/ and exports/.")] = None,
           ) -> None:
-    """Run the MCP server over stdio for AI agents (Claude Desktop, Claude Code, Cursor, ...)."""
+    """Run the LocalMind MCP server over local stdio for compatible MCP clients."""
     try:
         from localmind.mcp_server import serve as run_server
     except ImportError:

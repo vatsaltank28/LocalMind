@@ -5,7 +5,7 @@ folder: you can move it, back it up, and read its Markdown files without LocalMi
 
 ## Location
 
-The vault location is chosen in this order: the `home` passed in code (or `--home` on the CLI in Phase 5),
+The vault location is chosen in this order: the `home` passed in code (or `--home` on the CLI),
 then `$LOCALMIND_HOME`, then `~/LocalMind`.
 
 ```

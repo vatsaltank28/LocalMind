@@ -4,7 +4,7 @@ description: Answer questions from the user's own saved files (PDFs, Word, Power
 license: Apache-2.0
 compatibility: Needs the localmind command (Python 3.11+, pip install localmind from the project repository) and permission to run shell commands, or the LocalMind MCP server (localmind serve). Works offline. Not usable on platforms without local command or MCP access.
 metadata:
-  version: "0.1.0"
+  version: "0.1.0.dev0"
   project: "LocalMind"
   bridge: "localmind CLI or LocalMind MCP tools"
 ---
