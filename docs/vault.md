@@ -80,6 +80,29 @@ full-text index entries. Timestamps are UTC ISO-8601. Stored file paths are rela
   - Writers queue with a 30-second busy timeout.
   - Extraction happens outside the transaction, and the duplicate check is repeated inside it, so two
     clients importing the same file at once still produce one document.
+- **Collection manifests (`collections/<name>/collection.json`) are derived files.** The database is
+  authoritative; a manifest can be rebuilt from it at any time.
+  - A batch import (a folder, or several files at once) writes each collection's manifest **once, at the
+    end**, instead of after every file. Every file is still its own committed transaction.
+  - If a batch is killed before its end, the manifest is stale. `check()` compares every field of every
+    document entry with the database and reports it; `check(repair=True)` rewrites it immediately.
+  - **Known limits:** while another process's batch is still running, `check()` can report its collection's
+    manifest as stale; that warning is temporary. A repair running at the same moment as another process's
+    import can race with it and leave a stale manifest. Neither affects stored documents, and the next
+    manifest write or `check(repair=True)` reconciles it. Cross-process manifest consistency is **not**
+    guaranteed.
+- **Temporary files carry proof of ownership.** Before writing a temporary file, a process creates and locks
+  a small `<temp>.owner` file next to it, and holds that lock until the temporary file is gone. The operating
+  system releases the lock if the process exits or crashes. `check(repair=True)` therefore:
+  - removes a temporary file only when it can take that lock itself (the writer has gone);
+  - leaves a temporary file alone when its lock is held, and lists it under `notes` ("in use");
+  - leaves alone, and lists, temporary files with no `.owner` file (from LocalMind before this change, or
+    another program). Delete those by hand once no LocalMind process is running;
+  - never waits for a lock, never treats a file as abandoned because it is old, and keeps (and reports) a
+    file whenever a lock check fails for an unexpected reason.
+  - On Windows a killed process's lock is released shortly after it exits, not instantly; a repair in that
+    moment reports the file as in use, and the next repair removes it.
+  - Database and manifest repairs run normally while temporary files are being skipped.
 - **Not supported:** vaults on network shares (SMB/NFS). SQLite's WAL mode needs a local filesystem.
 
 ## Deletion
@@ -117,7 +140,8 @@ iCloud Drive, Dropbox, Google Drive) are not detected anywhere. Do not keep a va
   - `config.toml`, `documents/`, `collections/`, and `originals/` (optional),
   - `manifest.json` with the SHA-256 of every file.
 - `restore(archive, target)`:
-  1. Verifies the manifest and every checksum.
+  1. Verifies the manifest and every checksum. Every archive member's destination is checked, after
+     following links, to stay inside the staging folder.
   2. Rejects absolute paths, `..`, drive letters, backslashes and symlinks.
   3. Unpacks into a staging folder.
   4. Opens it (running migrations if needed) and checks integrity.

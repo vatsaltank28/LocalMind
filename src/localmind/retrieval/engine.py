@@ -218,8 +218,9 @@ def _retrieve(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, raw: str) -
     words = pq.all_words
     for c in cands.values():
         text = c.row["text"]
-        c.toks = set(tokens(text))
-        joined = " ".join(tokens(text))
+        toks = tokens(text)  # once per candidate
+        c.toks = set(toks)
+        joined = " ".join(toks)
         hits = sum(1 for w in pq.terms if w in c.toks) + sum(1 for p in pq.phrases if p in joined)
         c.coverage = hits / max(1, len(pq.terms) + len(pq.phrases)) if words else 0.0
     if match_used == "all" and opts.match == "all":

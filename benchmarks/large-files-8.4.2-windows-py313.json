@@ -1,0 +1,129 @@
+{
+  "environment": {
+    "localmind": "0.1.0.dev0",
+    "python": "3.13.15",
+    "implementation": "CPython",
+    "os": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+    "cpu_count": 16,
+    "date": "2026-12-18T08:31:43+00:00",
+    "temp_dir": "C:\\Users\\Manav\\AppData\\Local\\Temp"
+  },
+  "seed": 20261218,
+  "measured": true,
+  "large_files": {
+    "note": "peak_python_heap_bytes: tracemalloc, Python allocations only, measured in its own run because tracing adds overhead. peak_process_bytes: OS peak for the whole process (Python, native libraries such as pdfium and lxml, and the interpreter itself), measured without tracemalloc. idle_process is the same process extracting a 1 KB file: subtract it to see extraction's share.",
+    "files": {
+      "txt_1MB": {
+        "file_bytes": 1000026,
+        "process": {
+          "seconds": 0.025,
+          "sections": 413,
+          "output_chars": 999200,
+          "status": "ok",
+          "warnings": 0,
+          "peak_process_bytes": 48054272,
+          "peak_process_measure": "PeakWorkingSetSize (Windows)"
+        },
+        "heap": {
+          "seconds": 0.071,
+          "sections": 413,
+          "output_chars": 999200,
+          "status": "ok",
+          "warnings": 0,
+          "peak_python_heap_bytes": 19778948
+        }
+      },
+      "txt_50MB": {
+        "file_bytes": 50000043,
+        "process": {
+          "seconds": 0.884,
+          "sections": 20602,
+          "output_chars": 49958839,
+          "status": "ok",
+          "warnings": 0,
+          "peak_process_bytes": 256458752,
+          "peak_process_measure": "PeakWorkingSetSize (Windows)"
+        },
+        "heap": {
+          "seconds": 4.608,
+          "sections": 20602,
+          "output_chars": 49958839,
+          "status": "ok",
+          "warnings": 0,
+          "peak_python_heap_bytes": 222027615
+        }
+      },
+      "txt_200MB": {
+        "file_bytes": 200000079,
+        "process": {
+          "seconds": 4.499,
+          "sections": 86693,
+          "output_chars": 199826693,
+          "status": "ok",
+          "warnings": 0,
+          "peak_process_bytes": 917700608,
+          "peak_process_measure": "PeakWorkingSetSize (Windows)"
+        },
+        "heap": {
+          "seconds": 18.328,
+          "sections": 86693,
+          "output_chars": 199826693,
+          "status": "ok",
+          "warnings": 0,
+          "peak_python_heap_bytes": 852406349
+        }
+      },
+      "pdf_50pages": {
+        "file_bytes": 78237,
+        "process": {
+          "seconds": 8.035,
+          "sections": 34,
+          "output_chars": 158049,
+          "status": "ok",
+          "warnings": 0,
+          "peak_process_bytes": 74252288,
+          "peak_process_measure": "PeakWorkingSetSize (Windows)"
+        },
+        "heap": {
+          "seconds": 33.737,
+          "sections": 34,
+          "output_chars": 158049,
+          "status": "ok",
+          "warnings": 0,
+          "peak_python_heap_bytes": 35526778
+        }
+      },
+      "pdf_500pages": {
+        "file_bytes": 776058,
+        "process": {
+          "seconds": 77.016,
+          "sections": 338,
+          "output_chars": 1584119,
+          "status": "ok",
+          "warnings": 0,
+          "peak_process_bytes": 82722816,
+          "peak_process_measure": "PeakWorkingSetSize (Windows)"
+        },
+        "heap": {
+          "seconds": 384.007,
+          "sections": 338,
+          "output_chars": 1584119,
+          "status": "ok",
+          "warnings": 0,
+          "peak_python_heap_bytes": 40797673
+        }
+      }
+    },
+    "idle_process": {
+      "seconds": 0.003,
+      "sections": 1,
+      "output_chars": 4,
+      "status": "ok",
+      "warnings": 0,
+      "peak_process_bytes": 45465600,
+      "peak_process_measure": "PeakWorkingSetSize (Windows)"
+    }
+  }
+}

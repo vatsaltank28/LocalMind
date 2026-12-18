@@ -28,11 +28,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from localmind import __version__
+from localmind import __version__, tempfiles
 from localmind.config import DEFAULT_CONFIG, Settings, load_settings, resolve_home
 from localmind.engine import ExtractionCache, extract_file, resolve_extractor, sha256_file
 from localmind.errors import LocalMindError
 from localmind.models import ExtractionResult, FileInfo, Section, SourceRef
+from localmind.tempfiles import owned_temp
 from localmind.vault.fs import looks_foreign, name_rules, require_local_storage, source_key
 from localmind.vault.layout import COLLECTION_RE, Layout, atomic_write_text
 from localmind.vault.models import (
@@ -85,6 +86,7 @@ class Vault:
             atomic_write_text(self.layout.config, DEFAULT_CONFIG)
         self.settings: Settings = load_settings(self.home)
         self._lock = threading.RLock()
+        self._deferred_manifests: set[str] | None = None  # set while inside batch()
         self._conn = connect(self.layout.db)
         migrate(self._conn, self.layout.db, self.layout.backups)
         self._init_meta()
@@ -100,6 +102,27 @@ class Vault:
 
     def __enter__(self) -> Vault:
         return self
+
+    @contextmanager
+    def batch(self) -> Iterator[None]:
+        """Import many files with each touched collection's manifest written once, at the end.
+
+        A collection manifest lists every document in it, so rewriting it after each file makes a batch import
+        quadratic. Inside ``batch()`` the rewrites are collected and done once on exit, also when the batch fails
+        part-way. The database is unaffected: every file is still its own committed transaction. If the process
+        is killed mid-batch, the manifest is stale until the next write; ``check()`` reports that and
+        ``check(repair=True)`` regenerates it from the database.
+        """
+        if self._deferred_manifests is not None:  # nested: the outer batch writes them
+            yield
+            return
+        self._deferred_manifests = set()
+        try:
+            yield
+        finally:
+            names, self._deferred_manifests = self._deferred_manifests, None
+            for name in sorted(names):
+                self._write_collection_manifest(name)
 
     def __exit__(self, *exc: object) -> None:
         self.close()
@@ -257,10 +280,9 @@ class Vault:
         """Content-addressed copy: identical files are stored once."""
         dest = self.layout.originals / sha[:2] / f"{sha}{source.suffix.lower()}"
         if not dest.exists():
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_name(f".tmp-{secrets.token_hex(4)}")
-            shutil.copyfile(source, tmp)
-            os.replace(tmp, dest)
+            with owned_temp(dest.parent) as tmp:  # repair can tell it is in use
+                shutil.copyfile(source, tmp)
+                os.replace(tmp, dest)
         return self.layout.rel(dest)
 
     def _find_current_by_sha(self, collection: str, sha: str) -> str | None:
@@ -287,14 +309,24 @@ class Vault:
 
     # ------------------------------------------------------------------ reading
 
+    # One statement builds every record: the counts are correlated subqueries answered from the
+    # chunks_version and versions indexes, so a listing costs one query, not one per document.
+    _RECORD_SQL = (
+        "SELECT d.*, v.sha256, v.status, (SELECT COUNT(*) FROM chunks ch WHERE ch.version_id=v.id) AS n,"
+        " (SELECT COUNT(*) FROM versions vv WHERE vv.document_id=d.id) AS vc"
+        " FROM documents d LEFT JOIN versions v ON v.document_id=d.id AND v.version=d.current_version"
+    )  # LEFT JOIN: a document whose current version is missing is reported, never silently left out
+
     def _record(self, doc_id: str) -> DocumentRecord:
-        row = self._conn.execute(
-            "SELECT d.*, v.sha256, v.status, (SELECT COUNT(*) FROM chunks ch WHERE ch.version_id=v.id) AS n,"
-            " (SELECT COUNT(*) FROM versions vv WHERE vv.document_id=d.id) AS vc"
-            " FROM documents d JOIN versions v ON v.document_id=d.id AND v.version=d.current_version WHERE d.id=?",
-            (doc_id,)).fetchone()
+        row = self._conn.execute(self._RECORD_SQL + " WHERE d.id=?", (doc_id,)).fetchone()
         if row is None:
             raise LocalMindError(f"no document with id {doc_id!r}")
+        return self._to_record(row)
+
+    @staticmethod
+    def _to_record(row: sqlite3.Row) -> DocumentRecord:
+        if row["sha256"] is None:
+            raise LocalMindError(f"document {row['id']!r} has no current version; run localmind check")
         return DocumentRecord(id=row["id"], collection=row["collection"], filename=row["filename"],
                               source_path=row["source_path"], file_type=row["file_type"],
                               current_version=row["current_version"], created_at=row["created_at"],
@@ -302,14 +334,13 @@ class Vault:
                               section_count=row["n"], version_count=row["vc"])
 
     def list_documents(self, collection: str | None = None) -> list[DocumentRecord]:
+        order = " ORDER BY d.updated_at DESC, d.id"
         if collection:
             self._require_collection(collection)
-            rows = self._conn.execute(
-                "SELECT id FROM documents WHERE collection=? ORDER BY updated_at DESC, id", (collection,)
-            ).fetchall()
+            rows = self._conn.execute(self._RECORD_SQL + " WHERE d.collection=?" + order, (collection,)).fetchall()
         else:
-            rows = self._conn.execute("SELECT id FROM documents ORDER BY updated_at DESC, id").fetchall()
-        return [self._record(r[0]) for r in rows]
+            rows = self._conn.execute(self._RECORD_SQL + order).fetchall()
+        return [self._to_record(r) for r in rows]
 
     def _versions(self, doc_id: str) -> list[VersionRecord]:
         rows = self._conn.execute("SELECT * FROM versions WHERE document_id=? ORDER BY version", (doc_id,)).fetchall()
@@ -437,15 +468,34 @@ class Vault:
         meta = {"document": record.model_dump(), "versions": [v.model_dump() for v in self._versions(doc_id)]}
         atomic_write_text(d / "metadata.json", json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
 
-    def _write_collection_manifest(self, name: str) -> None:
+    def _manifest_payload(self, name: str) -> dict[str, Any] | None:
+        """The collection manifest as it should be now, built from the database. Used both to write the file and
+        to check it, so the two can never drift apart. None if the collection does not exist."""
         info = next((ci for ci in self.list_collections() if ci.name == name), None)
         if info is None:
-            return
+            return None
         docs = [{"id": d.id, "filename": d.filename, "file_type": d.file_type, "current_version": d.current_version,
                  "path": f"documents/{d.id}/extracted.md"} for d in self.list_documents(name)]
+        return {"collection": info.model_dump(), "documents": docs}
+
+    def _write_collection_manifest(self, name: str, *, immediate: bool = False) -> None:
+        """Write a collection's manifest, or inside ``batch()`` defer it to the end (``immediate`` never defers)."""
+        if self._deferred_manifests is not None and not immediate:
+            self._deferred_manifests.add(name)
+            return
+        payload = self._manifest_payload(name)
+        if payload is None:
+            return
         atomic_write_text(self.layout.collections / name / "collection.json",
-                          json.dumps({"collection": info.model_dump(), "documents": docs}, indent=2,
-                                     ensure_ascii=False) + "\n")
+                          json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+
+    def _manifest_is_current(self, name: str, manifest: Path) -> bool:
+        """True if the manifest file holds exactly what would be written now (every field, every document)."""
+        try:
+            on_disk = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False  # unreadable counts as stale
+        return bool(on_disk == self._manifest_payload(name))
 
     # ------------------------------------------------------------------ status & integrity
 
@@ -461,6 +511,7 @@ class Vault:
         """Verify database integrity, the full-text index and derived files; optionally repair files."""
         problems: list[str] = []
         repaired: list[str] = []
+        notes: list[str] = []
         integrity = str(self._conn.execute("PRAGMA integrity_check").fetchone()[0])
         if integrity != "ok":
             problems.append(f"database integrity check failed: {integrity}")
@@ -490,19 +541,37 @@ class Vault:
                     if repair:
                         shutil.rmtree(child)
                         repaired.append(f"removed orphaned folder documents/{child.name}")
-        for tmp in self.home.rglob(".tmp-*"):
-            problems.append(f"leftover temporary file {self.layout.rel(tmp)}")
+        # Temporary files: only those whose owner has provably gone are removed (see localmind.tempfiles).
+        # Cache files named tmp*.tmp come from versions before ownership records; they are reported, not removed.
+        temps = tempfiles.scan([self.home], repair, legacy_patterns=("tmp*.tmp",))
+        for p in temps.abandoned:
+            problems.append(f"leftover temporary file {self.layout.rel(p)}")
             if repair:
-                tmp.unlink(missing_ok=True)
-                repaired.append(f"removed {self.layout.rel(tmp)}")
+                repaired.append(f"removed {self.layout.rel(p)}")
+        notes += [f"temporary file {self.layout.rel(p)} is in use by another LocalMind process; left alone"
+                  for p in temps.in_use]
+        notes += [f"temporary file {self.layout.rel(p)} has no ownership record (older version?); left alone."
+                  " Delete it by hand once no LocalMind process is running." for p in temps.unowned]
+        notes += [f"temporary file {self.layout.rel(p)} left alone: {why}" for p, why in temps.errors]
         for name in (ci.name for ci in self.list_collections()):
-            if not (self.layout.collections / name / "collection.json").is_file():
-                problems.append(f"collection {name}: missing collection.json")
-                if repair:
-                    self._write_collection_manifest(name)
-                    repaired.append(f"regenerated collections/{name}/collection.json")
+            manifest = self.layout.collections / name / "collection.json"
+            if not manifest.is_file():
+                problem = f"collection {name}: missing collection.json"
+            elif not self._manifest_is_current(name, manifest):
+                problem = f"collection {name}: collection.json does not match the database (stale)"
+            else:
+                continue
+            problems.append(problem)
+            if repair:
+                self._write_collection_manifest(name, immediate=True)  # written now, even inside batch()
+                repaired.append(f"regenerated collections/{name}/collection.json")
         remaining = problems if not repair else [p for p in problems if "integrity check failed" in p]
-        return CheckReport(ok=not remaining, integrity=integrity, problems=problems, repaired=repaired)
+        if repair:
+            gone = {f"removed {self.layout.rel(p)}" for p, _ in temps.errors}  # a failed removal is not repaired
+            repaired = [r for r in repaired if r not in gone]
+            remaining += [f"leftover temporary file {self.layout.rel(p)}" for p, _ in temps.errors
+                          if p in temps.abandoned]
+        return CheckReport(ok=not remaining, integrity=integrity, problems=problems, repaired=repaired, notes=notes)
 
 
 def _outline(record: DocumentRecord, result: ExtractionResult) -> str:

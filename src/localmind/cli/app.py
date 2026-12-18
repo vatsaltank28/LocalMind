@@ -271,6 +271,8 @@ def status(fmt: FmtOpt = Fmt.text,
         out().print(f"\nCheck: {'[green]OK[/]' if rep.ok else '[red]problems found[/]'} ({rep.integrity})")
         for p in rep.problems:
             out().print(f"  - {escape(p)}")
+        for n in rep.notes:
+            out().print(f"  [dim]note: {escape(n)}[/]")
     if not rep or rep.ok:
         return
     raise typer.Exit(1)

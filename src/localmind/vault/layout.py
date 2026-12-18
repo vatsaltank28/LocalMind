@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
 import unicodedata
 from pathlib import Path, PurePosixPath
+
+from localmind.tempfiles import owned_temp
 
 DB_NAME = "vault.db"
 DIRS = ("documents", "collections", "originals", "backups", "exports", "logs", "cache")
@@ -63,14 +64,9 @@ def safe_name(name: str, max_len: int = 80) -> str:
 
 def atomic_write_text(path: Path, text: str) -> None:
     """Write via a temp file in the same directory and rename; readers never see half a file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=path.suffix)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+    with owned_temp(path.parent, path.suffix) as tmp:  # repair can tell it is in use
+        with open(tmp, "x", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise

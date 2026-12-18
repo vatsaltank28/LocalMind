@@ -99,3 +99,4 @@ class CheckReport(BaseModel):
     integrity: str
     problems: list[str]
     repaired: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)  # left alone on purpose (e.g. temporary files in use)

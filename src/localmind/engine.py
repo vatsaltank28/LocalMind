@@ -14,7 +14,6 @@ import hashlib
 import json
 import logging
 import os
-import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -24,6 +23,7 @@ from localmind.errors import CorruptFileError, FileTooLargeError, LocalMindError
 from localmind.extractors import BY_EXTENSION, Extractor, supported_extensions
 from localmind.limits import Limits
 from localmind.models import ExtractionResult, FileInfo
+from localmind.tempfiles import owned_temp
 
 log = logging.getLogger(__name__)
 
@@ -92,15 +92,10 @@ class ExtractionCache:
 
     def put(self, result: ExtractionResult, extractor: Extractor, limits: Limits) -> None:
         path = self._key(result.source.sha256, extractor, limits)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+        with owned_temp(path.parent, ".tmp") as tmp:  # repair can tell it is in use
+            with open(tmp, "x", encoding="utf-8", newline="\n") as fh:
                 fh.write(result.model_dump_json())
             os.replace(tmp, path)  # atomic: a crash never leaves a half-written entry
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
 
 
 def extract_file(

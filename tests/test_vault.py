@@ -333,10 +333,13 @@ def test_crash_after_commit_is_repaired_from_database(home: Path, sample_pdf: Pa
 def test_check_removes_orphans_and_temp_files(vault: Vault, sample_md: Path):
     vault.import_file(sample_md)
     (vault.home / "documents" / "deadbeefdeadbeef").mkdir()
-    (vault.home / "documents" / ".tmp-abc.md").write_text("half", encoding="utf-8")
+    legacy = vault.home / "documents" / ".tmp-abc.md"
+    legacy.write_text("half", encoding="utf-8")
     report = vault.check(repair=True)
-    assert report.ok and len(report.repaired) == 2
+    assert report.ok and len(report.repaired) == 1  # the orphaned folder
     assert not (vault.home / "documents" / "deadbeefdeadbeef").exists()
+    # A temporary file without an ownership record may belong to an older LocalMind still running: kept.
+    assert legacy.exists() and any("no ownership record" in n for n in report.notes)
 
 
 # concurrency -----------------------------------------------------

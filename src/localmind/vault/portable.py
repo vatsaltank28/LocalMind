@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from localmind import __version__
 from localmind.errors import LocalMindError
+from localmind.tempfiles import owned_temp
 from localmind.vault.fs import require_local_storage
 from localmind.vault.layout import safe_name
 from localmind.vault.schema import current_version
@@ -95,16 +96,12 @@ def backup(vault: Vault, dest: str | os.PathLike[str] | None = None, *, include_
         manifest = {"format": BACKUP_FORMAT, "format_version": BACKUP_FORMAT_VERSION, "created_at": created,
                     "localmind_version": __version__, "schema_version": schema,
                     "vault_id": vault.status().vault_id, "files": {name: _sha256(p) for name, p in members}}
-        partial = target.with_name(f".tmp-{secrets.token_hex(4)}-{target.name}")
-        try:
-            with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        with owned_temp(target.parent, ".zip") as partial:  # repair can tell it is in use
+            with zipfile.ZipFile(partial, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
                 zf.writestr("manifest.json", json.dumps(manifest, indent=2))
                 for name, p in members:
                     zf.write(p, name)
             os.replace(partial, target)
-        except BaseException:
-            partial.unlink(missing_ok=True)
-            raise
     return BackupInfo(path=str(target), files=len(members), bytes=target.stat().st_size, schema_version=schema,
                       vault_id=str(manifest["vault_id"]), created_at=created)
 
@@ -181,13 +178,18 @@ def restore(archive: str | os.PathLike[str], target_home: str | os.PathLike[str]
     staging = target.parent / f".localmind-restore-{secrets.token_hex(4)}"
     try:
         with zipfile.ZipFile(archive) as zf:
+            staging.mkdir()
+            staging_real = staging.resolve()  # once: it does not change during extraction
+            made: set[Path] = {staging}
             for info in zf.infolist():
                 if info.is_dir() or info.filename == "manifest.json":
                     continue
                 dest = staging / PurePosixPath(info.filename)
-                if not dest.resolve().is_relative_to(staging.resolve()):
+                if not dest.resolve().is_relative_to(staging_real):  # every member, after following links
                     raise LocalMindError(f"unsafe path in archive: {info.filename!r}")
-                dest.parent.mkdir(parents=True, exist_ok=True)
+                if dest.parent not in made:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    made.add(dest.parent)
                 with zf.open(info) as src, dest.open("wb") as out:
                     shutil.copyfileobj(src, out)
         staged = Vault(staging, create=False)  # runs migrations if the backup is older

@@ -76,7 +76,7 @@ with Vault() as vault:                      # ~/LocalMind, or $LOCALMIND_HOME
     backup(vault)                           # portable .lmvault.zip
 ```
 
-See [docs/vault.md](docs/vault.md).
+See [docs/vault.md](docs/vault.md). Measured performance: [docs/performance.md](docs/performance.md).
 
 ## Asking what you already know
 

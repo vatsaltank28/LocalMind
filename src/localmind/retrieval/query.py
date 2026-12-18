@@ -28,6 +28,10 @@ STOPWORDS = frozenset(_STOPWORD_TEXT.split())
 
 def fold(text: str) -> str:
     """Lower-case and strip accents, matching FTS5's unicode61 remove_diacritics behaviour closely enough."""
+    if text.isascii():
+        # Exact fast path: for ASCII, casefold() is lower(), NFKD changes nothing and nothing is combining.
+        # Search folds every candidate's full text, so the per-character path below dominated query time.
+        return text.lower()
     decomposed = unicodedata.normalize("NFKD", text.casefold())
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 

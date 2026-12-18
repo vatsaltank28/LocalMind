@@ -191,6 +191,13 @@ def import_paths(vault: Vault, paths: Sequence[str | os.PathLike[str]], collecti
         vault._require_collection(collection)
     files, skipped, missing = gather_files(paths, recursive, roots)
     report = BatchReport(not_found=missing, skipped=[str(s) for s in skipped], skipped_unsupported=len(skipped))
+    with vault.batch():  # collection manifests are written once at the end, not after every file
+        _import_each(vault, files, collection, reprocess, on_file, report)
+    return report
+
+
+def _import_each(vault: Vault, files: list[Path], collection: str | None, reprocess: bool,
+                 on_file: Callable[[Path], None] | None, report: BatchReport) -> None:
     for f in files:
         if on_file:
             on_file(f)
@@ -205,7 +212,6 @@ def import_paths(vault: Vault, paths: Sequence[str | os.PathLike[str]], collecti
             item = BatchItem(path=str(f), action="failed", reason=f"{type(exc).__name__}: {exc}")
         report.results.append(item)
         setattr(report, item.action, getattr(report, item.action) + 1)
-    return report
 
 
 # ---------------------------------------------------------------------------------------------- agent skill

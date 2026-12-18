@@ -1,0 +1,229 @@
+{
+  "environment": {
+    "localmind": "0.1.0.dev0",
+    "python": "3.13.15",
+    "implementation": "CPython",
+    "os": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+    "cpu_count": 16,
+    "date": "2026-12-18T08:13:58+00:00",
+    "temp_dir": "C:\\Users\\Manav\\AppData\\Local\\Temp"
+  },
+  "seed": 20261218,
+  "queries": [
+    "slow start",
+    "transaction isolation",
+    "gradient descent",
+    "mitochondria protein",
+    "\"commit rollback\"",
+    "router queue fairness",
+    "embedding attention",
+    "osmosis glucose",
+    "replica consistency",
+    "packet loss"
+  ],
+  "semantic": {
+    "installed": true,
+    "detail": "",
+    "model": "BAAI/bge-small-en-v1.5",
+    "models_dir_set": false,
+    "downloads_allowed": false
+  },
+  "sizes": {
+    "100": {
+      "dataset": {
+        "documents": 100,
+        "by_type": {
+          "csv": 10,
+          "docx": 6,
+          "duplicate": 3,
+          "json": 12,
+          "md": 33,
+          "pdf": 13,
+          "txt": 19,
+          "xlsx": 4
+        },
+        "bytes": 518191,
+        "types_unavailable": []
+      },
+      "import_cold": {
+        "seconds": 8.595,
+        "docs_per_second": 11.6,
+        "outcomes": {
+          "created": 97,
+          "unchanged": 3
+        },
+        "note": "new vault, empty extraction cache"
+      },
+      "reimport_dedup": {
+        "seconds": 0.279,
+        "docs_per_second": 358.4,
+        "unchanged": 100,
+        "note": "same files again: hashing and duplicate detection only"
+      },
+      "storage_after_import": {
+        "vault_db": 1040384,
+        "wal": 4206552,
+        "cache": 418876,
+        "originals": 0,
+        "documents": 874747,
+        "total": 6592228
+      },
+      "search_keyword": {
+        "unit": "ms",
+        "cold_median": 165.53,
+        "cold_max": 231.28,
+        "warm_median": 139.91,
+        "warm_p95": 193.85,
+        "warm_samples": 50
+      },
+      "search_auto": {
+        "unit": "ms",
+        "cold_median": 129.51,
+        "cold_max": 153.88,
+        "warm_median": 138.64,
+        "warm_p95": 204.13,
+        "warm_samples": 50
+      },
+      "semantic_skipped": "LOCALMIND_MODELS_DIR not set to a folder with the model already downloaded",
+      "backup": {
+        "seconds": 0.995,
+        "archive_bytes": 562787,
+        "files": 391
+      },
+      "export_markdown": {
+        "seconds": 0.14,
+        "bytes": 343792
+      },
+      "restore": {
+        "seconds": 1.287,
+        "restored_bytes": 1962704
+      },
+      "storage_final": {
+        "vault_db": 1069056,
+        "wal": 0,
+        "cache": 418876,
+        "originals": 0,
+        "documents": 874747,
+        "total": 2381580
+      }
+    },
+    "1000": {
+      "dataset": {
+        "documents": 1000,
+        "by_type": {
+          "csv": 105,
+          "docx": 96,
+          "duplicate": 49,
+          "json": 108,
+          "md": 328,
+          "pdf": 95,
+          "txt": 173,
+          "xlsx": 46
+        },
+        "bytes": 6404355,
+        "types_unavailable": []
+      },
+      "import_cold": {
+        "seconds": 78.091,
+        "docs_per_second": 12.8,
+        "outcomes": {
+          "created": 951,
+          "unchanged": 49
+        },
+        "note": "new vault, empty extraction cache"
+      },
+      "reimport_dedup": {
+        "seconds": 1.804,
+        "docs_per_second": 554.3,
+        "unchanged": 1000,
+        "note": "same files again: hashing and duplicate detection only"
+      },
+      "storage_after_import": {
+        "vault_db": 9154560,
+        "wal": 4214792,
+        "cache": 3952254,
+        "originals": 0,
+        "documents": 8313942,
+        "total": 25848503
+      },
+      "search_keyword": {
+        "unit": "ms",
+        "cold_median": 345.29,
+        "cold_max": 386.0,
+        "warm_median": 342.69,
+        "warm_p95": 415.69,
+        "warm_samples": 50
+      },
+      "search_auto": {
+        "unit": "ms",
+        "cold_median": 321.64,
+        "cold_max": 408.22,
+        "warm_median": 353.24,
+        "warm_p95": 457.61,
+        "warm_samples": 50
+      },
+      "semantic_skipped": "LOCALMIND_MODELS_DIR not set to a folder with the model already downloaded",
+      "backup": {
+        "seconds": 7.097,
+        "archive_bytes": 5200394,
+        "files": 3807
+      },
+      "export_markdown": {
+        "seconds": 1.467,
+        "bytes": 3234190
+      },
+      "restore": {
+        "seconds": 13.262,
+        "restored_bytes": 17648689
+      },
+      "storage_final": {
+        "vault_db": 9154560,
+        "wal": 0,
+        "cache": 3952254,
+        "originals": 0,
+        "documents": 8313942,
+        "total": 21600943
+      }
+    }
+  },
+  "measured": true,
+  "extraction_memory": {
+    "csv": {
+      "file_bytes": 911,
+      "peak_python_heap_bytes": 1060592,
+      "extract_ms": 10.2
+    },
+    "docx": {
+      "file_bytes": 38074,
+      "peak_python_heap_bytes": 2296111,
+      "extract_ms": 125.8
+    },
+    "json": {
+      "file_bytes": 6195,
+      "peak_python_heap_bytes": 1065854,
+      "extract_ms": 3.5
+    },
+    "md": {
+      "file_bytes": 6261,
+      "peak_python_heap_bytes": 1065916,
+      "extract_ms": 3.4
+    },
+    "pdf": {
+      "file_bytes": 4209,
+      "peak_python_heap_bytes": 8831553,
+      "extract_ms": 1152.5
+    },
+    "txt": {
+      "file_bytes": 6540,
+      "peak_python_heap_bytes": 1066197,
+      "extract_ms": 4.0
+    },
+    "xlsx": {
+      "file_bytes": 5721,
+      "peak_python_heap_bytes": 1065380,
+      "extract_ms": 23.8
+    }
+  }
+}
