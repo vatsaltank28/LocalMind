@@ -33,10 +33,10 @@ pip install "localmind[ocr]"
 You also need the Tesseract program:
 
 - **Windows:** `winget install UB-Mannheim.TesseractOCR`. LocalMind finds it in `C:\Program Files\Tesseract-OCR` even if it isn't on PATH.
-- **macOS:** `brew install tesseract`
+- **macOS:** `brew install tesseract`. LocalMind also looks in Homebrew's fixed locations (`/opt/homebrew/bin`, then `/usr/local/bin`) when Tesseract isn't on PATH. This matters when a desktop app starts the MCP server with a minimal PATH.
 - **Debian/Ubuntu:** `sudo apt install tesseract-ocr`
 
-To use a non-standard location, set `LOCALMIND_TESSERACT_CMD` to the executable's path. For other languages, install the Tesseract language pack and pass `Limits(ocr_lang="deu")` (or `"eng+hin"`, etc.).
+Lookup order: `LOCALMIND_TESSERACT_CMD`, then PATH, then the fixed locations above (Windows and macOS only; on Linux, PATH only). LocalMind never searches the disk or installs Tesseract itself. To use a non-standard location, set `LOCALMIND_TESSERACT_CMD` to the executable's path. For other languages, install the Tesseract language pack and pass `Limits(ocr_lang="deu")` (or `"eng+hin"`, etc.).
 
 **What OCR can and cannot do:** it reads printed text it can see. It doesn't describe photos, diagrams or charts, and handwriting accuracy is poor. Visual descriptions will need an opt-in vision provider (a later phase).
 

@@ -2,6 +2,18 @@
 
 Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" means no official page confirming it was found. The "Tested" column is filled in only after a real run with LocalMind.
 
+**Phase 8.2 status (CI, run on GitHub):** CI run `50240510573` on commit `1eef170` (2026-12-18) passed all 27
+jobs. Tests, wheel and source-archive builds, and clean installs passed on Windows x64, Ubuntu 24.04 x64 and macOS
+Apple Silicon, each on Python 3.11, 3.12 and 3.13. In every clean install with the `mcp` extra (all 9 OS/Python
+combinations), the smoke test starts `localmind serve` over stdio. It checks `initialize` and `tools/list` (16
+tools), makes a real `tools/call` to `localmind_search` that must find an imported note, and requires the server to
+exit with code 0 when its stdin closes. Phase 8.2 also added:
+- a 3x3 cross-OS backup/restore matrix (see [vault.md](vault.md));
+- Tesseract lookup in Homebrew's fixed locations on macOS (see [supported-formats.md](supported-formats.md));
+- safe replacement for `localmind skill install --force` (see [cli.md](cli.md)).
+
+These are CI results. They are not tests inside any AI client: the "Tested" column below is unchanged.
+
 **Phase 8.1 status (CI):** `.github/workflows/ci.yml` defines:
 - tests on Windows x64, Ubuntu 24.04 x64 and macOS Apple Silicon, each on Python 3.11, 3.12 and 3.13, plus a
   non-blocking Intel macOS job;
@@ -9,8 +21,8 @@ Research date: 2026-12-17. Every "Yes" cites a page that was read. "Unverified" 
 - official `skills-ref` validation;
 - wheel and source-archive builds, with clean-install smoke tests on each OS.
 
-The workflow passes `actionlint`, and its Windows steps were run locally with Python 3.13. **Results on Linux
-and macOS, and on Python 3.11 and 3.12, are not yet run:** they exist only once the workflow runs on GitHub.
+The workflow passes `actionlint`, and its Windows steps were run locally with Python 3.13. (At Phase 8.1 it had
+not yet run on Linux, on macOS, or on Python 3.11 and 3.12. See the Phase 8.2 status above for the GitHub results.)
 CI leaves out the `semantic` extra in the test jobs so no model is downloaded; those tests skip with the reason
 shown.
 

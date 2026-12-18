@@ -87,6 +87,13 @@ archive, and the development environment.
 - declares a licence different from the reviewed one;
 - declares no recognisable licence and was not reviewed by hand.
 
+**Packaging tools (Phase 8.2.4):** `pip`, `setuptools` and `wheel` are installed by `python -m venv` itself, not
+by LocalMind. Python 3.11 environments include setuptools, and setuptools 79.0.1 declares no licence the audit can
+recognise. These three are skipped only while nothing else installed requires them. LocalMind's own requirements
+count, extras included. A third-party package's optional extras don't count, and the three tools don't count as
+requiring each other. As soon as something installed requires one of them, it is audited like any other package.
+Unrecognised licences still fail for every other package. Regression tests are in `tests/test_license_audit.py`.
+
 **Reviewed by hand** (each with a note in the policy file):
 - `pypdfium2`: its metadata lists "BSD-3-Clause, Apache-2.0, dependency licenses"; the bundled binaries are
   reviewed above.
