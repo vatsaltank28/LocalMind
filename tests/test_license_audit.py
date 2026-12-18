@@ -15,8 +15,9 @@ spec.loader.exec_module(la)
 
 
 class FakeDist:
-    def __init__(self, name: str, *, expr: str | None = None, lic: str | None = None, classifiers=()):
+    def __init__(self, name: str, *, expr: str | None = None, lic: str | None = None, classifiers=(), requires=()):
         self.version = "1.0"
+        self.requires = list(requires)
         self.metadata = Message()
         self.metadata["Name"] = name
         if expr:
@@ -35,6 +36,7 @@ POLICY = {"allowed": ["MIT", "BSD-3-Clause", "Apache-2.0"], "self": ["localmind"
     "dual": {"license": "Apache-2.0 OR GPL-2.0-only"},
     "both": {"license": "MIT AND GPL-3.0-only"},
     "changed": {"license": "MIT"},
+    "setuptools": {"license": "MIT"},
 }}
 
 
@@ -87,3 +89,28 @@ def test_shipped_policy_is_consistent():
         assert la.expression_allowed(entry["license"], allowed), name
         if entry.get("manual_review"):
             assert entry.get("note"), f"{name}: a manual review must say why"
+
+
+def test_bootstrap_tools_installed_by_venv_are_skipped():
+    # setuptools 79 on Python 3.11 runners declares no recognisable licence, and nothing here requires it.
+    assert run(FakeDist("setuptools"), FakeDist("pip"), FakeDist("wheel"), FakeDist("good", expr="MIT")) == []
+
+
+def test_bootstrap_tool_is_audited_once_something_requires_it():
+    (p,) = run(FakeDist("setuptools"), FakeDist("good", expr="MIT", requires=["setuptools>=61"]))
+    assert p.startswith("setuptools ") and "no recognisable licence" in p
+    (p,) = run(FakeDist("wheel"), FakeDist("localmind", requires=['wheel; extra == "build"']))
+    assert p.startswith("wheel ") and "not in the reviewed inventory" in p
+
+
+def test_third_party_extra_requirement_does_not_pull_a_tool_in():
+    assert run(FakeDist("setuptools"), FakeDist("good", expr="MIT", requires=['setuptools; extra == "dev"'])) == []
+
+
+def test_bootstrap_tools_do_not_vouch_for_each_other():
+    assert run(FakeDist("setuptools"), FakeDist("pip", requires=["setuptools"])) == []
+
+
+def test_unrecognised_licence_still_fails_for_other_packages():
+    (p,) = run(FakeDist("no-meta"), FakeDist("setuptools"))
+    assert p.startswith("no-meta ") and "no recognisable licence" in p

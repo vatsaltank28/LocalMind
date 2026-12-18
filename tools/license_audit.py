@@ -15,6 +15,10 @@ A distribution fails the audit when:
 - the licence its metadata declares differs from the reviewed one (the licence may have changed: review again);
 - its metadata declares no recognisable licence and the inventory entry is not marked ``"manual_review": true``.
 
+Packaging tools (``pip``, ``setuptools``, ``wheel``) that ``python -m venv`` puts in an environment by itself are
+not LocalMind's dependencies, so they are skipped, but only while no other installed distribution requires them.
+Once anything installed depends on one of them, it is audited like every other distribution.
+
 Nothing is ever approved automatically.
 """
 
@@ -47,6 +51,9 @@ ALIASES = {
     "zpl-2.1": "ZPL-2.1", "zope public license": "ZPL-2.1",
 }
 CLASSIFIER_PREFIX = "License :: OSI Approved :: "
+
+# Installed by venv/ensurepip, not by LocalMind. Skipped only while nothing installed requires them.
+BOOTSTRAP_TOOLS = frozenset({"pip", "setuptools", "wheel"})
 
 
 def norm_name(name: str) -> str:
@@ -102,13 +109,35 @@ def installed() -> dict[str, metadata.Distribution]:
     return dists
 
 
+def required_names(dists: dict[str, metadata.Distribution], selves: set[str]) -> set[str]:
+    """Names any installed distribution (other than the bootstrap tools themselves) declares in Requires-Dist.
+
+    For third-party packages, requirements limited to one of their extras are left out (those extras are not what
+    LocalMind installs); for LocalMind itself every requirement counts, extras included. Other environment markers
+    are not evaluated, so a requirement counts even when its marker would exclude it: when unsure, audit.
+    """
+    names: set[str] = set()
+    for name, dist in dists.items():
+        if name in BOOTSTRAP_TOOLS:
+            continue
+        for req in dist.requires or []:
+            spec, _, marker = req.partition(";")
+            if "extra" in marker and name not in selves:
+                continue
+            m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", spec)
+            if m:
+                names.add(norm_name(m.group(1)))
+    return names
+
+
 def audit(policy: dict, dists: dict[str, metadata.Distribution]) -> list[str]:
     allowed = set(policy["allowed"])
     reviewed = {norm_name(k): v for k, v in policy["packages"].items()}
     ignore = {norm_name(n) for n in policy.get("self", [])}
+    skip = ignore | (BOOTSTRAP_TOOLS - required_names(dists, ignore))
     problems = []
     for name, dist in sorted(dists.items()):
-        if name in ignore:
+        if name in skip:
             continue
         found = detect(dist)
         entry = reviewed.get(name)
