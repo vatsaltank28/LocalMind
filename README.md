@@ -12,6 +12,7 @@ machine, and give any agent cited evidence from them.
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-validated%20with%20skills--ref-6f42c1)](https://agentskills.io/specification)
 [![MCP](https://img.shields.io/badge/MCP-local%20stdio-555555)](https://modelcontextprotocol.io)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18436/badge)](https://www.bestpractices.dev/projects/18436)
 
 </div>
 
