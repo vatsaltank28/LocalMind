@@ -25,7 +25,7 @@ classifiers = [
 ]
 # Core: everything here is permissively licensed and works offline. See docs/licensing.md.
 dependencies = [
-  "pydantic>=2.6",
+  "pydantic>=2.14.4",
   "pypdfium2>=4.28",
   "pdfplumber>=0.11",
   "python-docx>=1.1",
