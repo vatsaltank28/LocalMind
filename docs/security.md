@@ -92,7 +92,5 @@ directly.
 
 ## Reporting a vulnerability
 
-Please don't disclose a vulnerability publicly. A private reporting channel has not been set up yet: GitHub's
-private vulnerability reporting is **not enabled** on the repository (checked 2026-12-18), and there is no
-security contact address. [SECURITY.md](../SECURITY.md) explains how to request a private channel without
-disclosing details.
+Please don't disclose a vulnerability publicly. Report it through GitHub's private vulnerability reporting, as
+described in [SECURITY.md](../SECURITY.md).

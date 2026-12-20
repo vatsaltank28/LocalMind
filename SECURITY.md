@@ -4,16 +4,12 @@
 
 **Please don't disclose a vulnerability in a public issue, pull request, discussion or commit.**
 
-**Current limitation:** LocalMind has no private reporting channel yet. GitHub's private vulnerability
-reporting is not enabled on this repository, and no security contact address exists. Until one is set up:
+Report it privately through GitHub's private vulnerability reporting (you need a GitHub account):
 
-1. Open a public issue at https://github.com/vatsaltank28/LocalMind/issues titled **"Security contact
-   request"**. Include **no details** of the problem: no description, affected file, steps or proof of
-   concept.
-2. A maintainer will reply in the issue to arrange a private way to receive the report.
-3. Send the details only through that private channel.
-
-This policy will name the private channel here once one exists.
+1. Open https://github.com/vatsaltank28/LocalMind/security/advisories/new, or go to the repository's
+   **Security** tab and choose **Report a vulnerability**.
+2. Fill in the form and submit it. The report is visible only to you, the maintainers and anyone added to it
+   as a collaborator, until an advisory is published.
 
 ### What to include in the private report
 
@@ -57,5 +53,4 @@ A report showing that one of these is worse than documented is welcome.
 
 ## Supported versions
 
-LocalMind has not had a release yet (the version is `0.1.0.dev0`). Security fixes are made on the `main`
-branch.
+The first release is `0.1.0`. Security fixes are made on the `main` branch.

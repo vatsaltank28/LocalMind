@@ -136,7 +136,7 @@ Citations are rendered only from stored `SourceRef`s. The presenter has no way t
 
 Phases 1–8 (design, extraction, vault, retrieval, CLI, MCP server, Agent Skill, security, CI and
 performance) are complete; the last milestone tag is `v0.1.0-phase8.4`. Phase 9 covers documentation and
-the `v0.1.0` release. Video and audio support (an optional `video` extra) is a possible later phase and does
+completes the `v0.1.0` release. Video and audio support (an optional `video` extra) is a possible later phase and does
 not exist in the code today.
 
 ## Open questions

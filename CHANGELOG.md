@@ -3,13 +3,34 @@
 All notable changes to LocalMind are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-**No version of LocalMind has been released yet.** The package version is `0.1.0.dev0`. The milestone tags
-(`v0.1.0-phase8.1`, `v0.1.0-phase8.4`) mark verified development checkpoints, not releases. Dates are Git
-commit dates.
+The milestone tags (`v0.1.0-phase8.1`, `v0.1.0-phase8.4`) mark verified development checkpoints, not releases.
+Dates on the development phases are Git commit dates.
 
 ## [Unreleased]
 
-Everything below is the development history leading towards `0.1.0`, newest first.
+## [0.1.0] - YYYY-MM-DD
+
+The first release of LocalMind, at alpha stage. Known limits are in [docs/limitations.md](docs/limitations.md).
+
+- **Extraction** from PDF, DOCX, PPTX, XLSX, TXT, Markdown, CSV and JSON, and from images with optional OCR,
+  with a source reference on every section.
+- **A local vault** in SQLite, with collections, deduplication, versions, verified backup and restore, and
+  Markdown and JSON export.
+- **Search and cited evidence:** keyword search, plus optional semantic and hybrid search with a local model.
+  LocalMind returns verbatim excerpts and runs no language model.
+- **Three interfaces:** the `localmind` command, an MCP server with 16 tools over local stdio, and an Agent
+  Skill.
+- **Security defaults:** the MCP server reads no files unless a folder is allowed, writing is a separate
+  permission, and excerpts are wrapped as untrusted content.
+
+The development history of this release follows, newest first.
+
+### Phase 9: documentation and release preparation (from 2026-12-18)
+
+- README rewritten, and `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md` and
+  `docs/limitations.md` added.
+- Vulnerabilities are reported through GitHub's private vulnerability reporting.
+- Package metadata: Alpha classifier, project links, and third-party notices included in the package.
 
 ### Phase 8.4: performance and reliability (2026-12-18, `1995de6`, milestone `v0.1.0-phase8.4`)
 

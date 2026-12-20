@@ -71,8 +71,6 @@ All figures come from one Windows 11 machine. Run-to-run noise there was about Â
 - **Host applications decide about confirmation.** The destructive-tool annotation is only a hint; LocalMind's
   own defence for deletion is the confirmation token.
 - **`pip-audit` finds known vulnerabilities only.** It depends on its advisory databases being current.
-- **There is no private vulnerability reporting channel yet.** [SECURITY.md](../SECURITY.md) explains how to
-  request one without disclosing details.
 
 ## Integrations
 

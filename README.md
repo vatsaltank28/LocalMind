@@ -15,8 +15,8 @@ machine, and give any agent cited evidence from them.
 
 </div>
 
-> **Status:** pre-release. No version has been published, and LocalMind is **not on PyPI**. You install it
-> from this repository. The latest verified milestone is `v0.1.0-phase8.4`.
+> **Status:** alpha. The first release is `0.1.0`. LocalMind is **not on PyPI**; you install it from this
+> repository.
 
 LocalMind turns PDFs, Office documents, notes, spreadsheets and screenshots into a private, searchable vault.
 When an AI agent needs to know what you saved, LocalMind returns verbatim excerpts with exact citations (page,
@@ -243,7 +243,6 @@ expectations are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 These are **not implemented**. They are possible future work, not commitments:
 
-- the first published release, `v0.1.0`;
 - testing the MCP server inside real host applications (Claude Desktop, Claude Code, Codex, Cursor, VS Code);
 - a per-file time limit for parsing;
 - video and audio transcription (an optional extra);
