@@ -16,6 +16,8 @@ linked after it. They describe the current state. They are not promises to chang
 - **OCR needs Tesseract,** a separate program the user installs (plus the `ocr` extra). Without it, scanned
   pages and images yield no text, and a warning says so. OCR reads printed text only: it does not describe
   photos, diagrams or charts, and handwriting accuracy is poor. ([supported-formats.md](supported-formats.md))
+- **OCR is not verified on Intel Macs.** Homebrew has no prebuilt Tesseract package for the Intel macOS CI
+  runner, so the OCR tests are skipped there. ([compatibility.md](compatibility.md))
 - **Format gaps:**
   - PDF reading order follows PDFium, so multi-column layouts may interleave;
   - PDF headings come from a font-size heuristic;

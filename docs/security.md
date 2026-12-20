@@ -1,6 +1,6 @@
 # Security and threat model
 
-Status: current as of milestone `v0.1.0-phase8.4` (security hardening in Phase 8.3, temporary-file
+Status: current as of `v0.1.0` (security hardening in Phase 8.3, temporary-file
 ownership in Phase 8.4). This page lists what LocalMind defends against, where each defence is implemented,
 and which test proves it. It also says plainly what is **not** defended. All limitations, including
 non-security ones, are collected in [limitations.md](limitations.md).

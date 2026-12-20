@@ -99,7 +99,7 @@ Unrecognised licences still fail for every other package. Regression tests are i
 
 **Verified on all three operating systems:** CI runs the audit in the development environment and in every
 clean install (core, `ocr`, `semantic`, `mcp`, source archive) on Windows, Ubuntu and macOS with Python 3.11,
-3.12 and 3.13. It passed in every Phase 8 CI run, most recently run `50283079134` on `1995de6`. Platform-only
+3.12 and 3.13. It passed in every Phase 8 CI run and in the `v0.1.0` release run, `50606878593` on `6690db1`. Platform-only
 packages (`pywin32`, `colorama` and `win32-setctime` on Windows) are in the reviewed inventory. Three
 deliberately broken policies each fail with exit code 1: a package removed, a licence changed to
 GPL-3.0-only, and a manual review removed.

@@ -15,9 +15,9 @@ in the same client. CI results are from GitHub Actions; they test LocalMind's ow
 
 ### Operating systems and Python (CI)
 
-The full CI workflow (`.github/workflows/ci.yml`, 27 jobs) passed on commit `1995de6`, run `50283079134`
-(2026-12-18, milestone `v0.1.0-phase8.4`), and earlier on every Phase 8 milestone (for example run
-`50240510573` on `1eef170`). It covers:
+The full CI workflow (`.github/workflows/ci.yml`, 27 jobs) passed on commit `6690db1`, the commit tagged
+`v0.1.0`, in run [`50606878593`](https://github.com/vatsaltank28/LocalMind/actions/runs/50606878593)
+(2026-12-20). It covers:
 
 - the test suite on Windows x64, Ubuntu 24.04 x64 and macOS Apple Silicon, each on Python 3.11, 3.12 and
   3.13, plus macOS Intel on Python 3.13;
@@ -31,6 +31,9 @@ The full CI workflow (`.github/workflows/ci.yml`, 27 jobs) passed on commit `199
 
 CI leaves out the `semantic` extra in the test jobs so no model is downloaded; those tests skip with the
 reason shown. OCR tests run only where Tesseract is installed.
+
+**OCR is not verified on Intel Macs.** Homebrew has no prebuilt Tesseract package for the Intel macOS CI
+runner, so the OCR tests are skipped there. The rest of the test suite that applies to that platform passes.
 
 ### Clients
 
