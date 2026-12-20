@@ -8,7 +8,7 @@ Dates on the development phases are Git commit dates.
 
 ## [Unreleased]
 
-## [0.1.0] - YYYY-MM-DD
+## [0.1.0] - 2026-12-20
 
 The first release of LocalMind, at alpha stage. Known limits are in [docs/limitations.md](docs/limitations.md).
 
