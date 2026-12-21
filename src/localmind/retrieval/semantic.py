@@ -90,13 +90,13 @@ def index_embeddings(vault: Vault, model: str = DEFAULT_MODEL, *, allow_download
                      batch_size: int = 64) -> IndexReport:
     """Embed every current-version section that has no embedding for ``model`` yet."""
     emb = _embedder(vault, model, allow_download)
-    conn = vault._conn
-    todo = conn.execute(
-        "SELECT c.id, c.ref_label, c.text FROM chunks c JOIN versions v ON v.id = c.version_id"
-        " JOIN documents d ON d.id = c.document_id AND d.current_version = v.version"
-        " WHERE NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.chunk_id = c.id AND e.model = ?) ORDER BY c.id",
-        (model,)).fetchall()
-    already = int(conn.execute("SELECT COUNT(*) FROM embeddings WHERE model=?", (model,)).fetchone()[0])
+    with vault._db() as conn:  # the work list and the count from the same state
+        todo = conn.execute(
+            "SELECT c.id, c.ref_label, c.text FROM chunks c JOIN versions v ON v.id = c.version_id"
+            " JOIN documents d ON d.id = c.document_id AND d.current_version = v.version"
+            " WHERE NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.chunk_id = c.id AND e.model = ?) ORDER BY c.id",
+            (model,)).fetchall()
+        already = int(conn.execute("SELECT COUNT(*) FROM embeddings WHERE model=?", (model,)).fetchone()[0])
     dim = 0
     for i in range(0, len(todo), batch_size):
         rows = todo[i:i + batch_size]
@@ -107,13 +107,15 @@ def index_embeddings(vault: Vault, model: str = DEFAULT_MODEL, *, allow_download
             c.executemany("INSERT OR REPLACE INTO embeddings(chunk_id, model, dim, vector) VALUES (?, ?, ?, ?)",
                           [(r["id"], model, len(v), _pack(v)) for r, v in zip(rows, vectors, strict=True)])
     if not dim:
-        row = conn.execute("SELECT dim FROM embeddings WHERE model=? LIMIT 1", (model,)).fetchone()
+        with vault._db() as conn:
+            row = conn.execute("SELECT dim FROM embeddings WHERE model=? LIMIT 1", (model,)).fetchone()
         dim = int(row[0]) if row else 0
     return IndexReport(model=model, dimensions=dim, embedded=len(todo), already_indexed=already)
 
 
 def has_embeddings(vault: Vault, model: str) -> bool:
-    return vault._conn.execute("SELECT 1 FROM embeddings WHERE model=? LIMIT 1", (model,)).fetchone() is not None
+    with vault._db() as conn:
+        return conn.execute("SELECT 1 FROM embeddings WHERE model=? LIMIT 1", (model,)).fetchone() is not None
 
 
 def semantic_rank(vault: Vault, query: str, chunk_filter_sql: str, params: list[Any], model: str,
@@ -128,10 +130,11 @@ def semantic_rank(vault: Vault, query: str, chunk_filter_sql: str, params: list[
     q = np.asarray(next(iter(emb.query_embed([query]))), dtype=np.float32)
     q /= np.linalg.norm(q) or 1.0
     # chunk_filter_sql is built internally from fixed columns and "?" placeholders; values are bound.
-    rows = vault._conn.execute(
-        "SELECT e.chunk_id, e.vector FROM embeddings e JOIN chunks c ON c.id = e.chunk_id"  # noqa: S608
-        " JOIN versions v ON v.id = c.version_id JOIN documents d ON d.id = c.document_id"
-        f" WHERE e.model = ? AND {chunk_filter_sql}", [model, *params]).fetchall()
+    with vault._db() as conn:
+        rows = conn.execute(
+            "SELECT e.chunk_id, e.vector FROM embeddings e JOIN chunks c ON c.id = e.chunk_id"  # noqa: S608
+            " JOIN versions v ON v.id = c.version_id JOIN documents d ON d.id = c.document_id"
+            f" WHERE e.model = ? AND {chunk_filter_sql}", [model, *params]).fetchall()
     if not rows:
         return []
     ids = np.fromiter((r[0] for r in rows), dtype=np.int64, count=len(rows))

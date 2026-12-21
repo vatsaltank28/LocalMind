@@ -85,7 +85,9 @@ class Vault:
         if not self.layout.config.exists():
             atomic_write_text(self.layout.config, DEFAULT_CONFIG)
         self.settings: Settings = load_settings(self.home)
+        # Guards every use of the one SQLite connection (see _db). Reentrant so nested reads compose.
         self._lock = threading.RLock()
+        self._db_depth = threading.local()  # how deeply this thread holds _lock via _db (lock-order check)
         # Taken before the cross-process file lock so threads of this process queue on it instead of polling.
         self._manifest_thread_lock = threading.Lock()
         self._deferred_manifests: set[str] | None = None  # set while inside batch()
@@ -130,15 +132,48 @@ class Vault:
         self.close()
 
     @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
+    def _db(self) -> Iterator[sqlite3.Connection]:
+        """The connection, held exclusively by this thread for the block.
+
+        Every statement runs under it, and every result is fully fetched before the block ends, so threads sharing
+        one Vault never interleave statements or read each other's uncommitted rows. Reentrant: methods that need a
+        consistent view across several statements hold it around all of them.
+
+        Lock order: the manifest lock (``_manifest_lock``) may be taken first and ``_db`` inside it, never the
+        reverse. ``_manifest_lock`` refuses to start while this thread is inside ``_db``.
+        """
         with self._lock:
-            self._conn.execute("BEGIN IMMEDIATE")
+            self._db_depth.n = getattr(self._db_depth, "n", 0) + 1
             try:
                 yield self._conn
+            finally:
+                self._db_depth.n -= 1
+
+    def _one(self, sql: str, params: Any = ()) -> sqlite3.Row | None:
+        with self._db() as c:
+            row: sqlite3.Row | None = c.execute(sql, params).fetchone()
+            return row
+
+    def _all(self, sql: str, params: Any = ()) -> list[sqlite3.Row]:
+        with self._db() as c:
+            return c.execute(sql, params).fetchall()
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        with self._db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                yield c
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                c.execute("ROLLBACK")
                 raise
-            self._conn.execute("COMMIT")
+            try:
+                c.execute("COMMIT")
+            except BaseException:
+                # A failed COMMIT leaves the transaction open; every later statement would silently join it.
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
+                raise
 
     def _init_meta(self) -> None:
         with self._tx() as c:
@@ -149,8 +184,7 @@ class Vault:
                       (self.settings.default_collection, "Default collection", _now()))
 
     def _meta(self, key: str) -> str:
-        row = self._conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-        return str(row[0])
+        return str(self._all("SELECT value FROM meta WHERE key=?", (key,))[0][0])  # written by _init_meta
 
     # ------------------------------------------------------------------ collections
 
@@ -168,15 +202,15 @@ class Vault:
         return next(ci for ci in self.list_collections() if ci.name == name)
 
     def list_collections(self) -> list[CollectionInfo]:
-        rows = self._conn.execute(
+        rows = self._all(
             "SELECT c.name, c.description, c.created_at, COUNT(d.id) AS n FROM collections c "
             "LEFT JOIN documents d ON d.collection = c.name GROUP BY c.name ORDER BY c.name"
-        ).fetchall()
+        )
         return [CollectionInfo(name=r["name"], description=r["description"], created_at=r["created_at"],
                                document_count=r["n"]) for r in rows]
 
     def _require_collection(self, name: str) -> None:
-        if not self._conn.execute("SELECT 1 FROM collections WHERE name=?", (name,)).fetchone():
+        if not self._one("SELECT 1 FROM collections WHERE name=?", (name,)):
             raise LocalMindError(f"collection {name!r} does not exist; create it first")
 
     # ------------------------------------------------------------------ import
@@ -288,22 +322,21 @@ class Vault:
         return self.layout.rel(dest)
 
     def _find_current_by_sha(self, collection: str, sha: str) -> str | None:
-        row = self._conn.execute(
+        row = self._one(
             "SELECT d.id FROM documents d JOIN versions v ON v.document_id=d.id AND v.version=d.current_version"
-            " WHERE d.collection=? AND v.sha256=?", (collection, sha)).fetchone()
+            " WHERE d.collection=? AND v.sha256=?", (collection, sha))
         return str(row[0]) if row else None
 
     def _find_by_source(self, collection: str, source_path: str) -> str | None:
         """The document last imported from this file, matching paths the way its filesystem compares names."""
-        row = self._conn.execute("SELECT id FROM documents WHERE collection=? AND source_path=?",
-                                 (collection, source_path)).fetchone()
+        row = self._one("SELECT id FROM documents WHERE collection=? AND source_path=?", (collection, source_path))
         if row:
             return str(row[0])
         rules = name_rules(Path(source_path))
         if not (rules.case_insensitive or rules.normalization_insensitive):
             return None
         key = source_key(source_path, rules)
-        for doc_id, stored in self._conn.execute(
+        for doc_id, stored in self._all(
                 "SELECT id, source_path FROM documents WHERE collection=? ORDER BY updated_at DESC", (collection,)):
             if source_key(str(stored), rules) == key:
                 return str(doc_id)
@@ -320,7 +353,7 @@ class Vault:
     )  # LEFT JOIN: a document whose current version is missing is reported, never silently left out
 
     def _record(self, doc_id: str) -> DocumentRecord:
-        row = self._conn.execute(self._RECORD_SQL + " WHERE d.id=?", (doc_id,)).fetchone()
+        row = self._one(self._RECORD_SQL + " WHERE d.id=?", (doc_id,))
         if row is None:
             raise LocalMindError(f"no document with id {doc_id!r}")
         return self._to_record(row)
@@ -337,15 +370,16 @@ class Vault:
 
     def list_documents(self, collection: str | None = None) -> list[DocumentRecord]:
         order = " ORDER BY d.updated_at DESC, d.id"
-        if collection:
-            self._require_collection(collection)
-            rows = self._conn.execute(self._RECORD_SQL + " WHERE d.collection=?" + order, (collection,)).fetchall()
-        else:
-            rows = self._conn.execute(self._RECORD_SQL + order).fetchall()
+        with self._db():  # existence check and listing see the same state
+            if collection:
+                self._require_collection(collection)
+                rows = self._all(self._RECORD_SQL + " WHERE d.collection=?" + order, (collection,))
+            else:
+                rows = self._all(self._RECORD_SQL + order)
         return [self._to_record(r) for r in rows]
 
     def _versions(self, doc_id: str) -> list[VersionRecord]:
-        rows = self._conn.execute("SELECT * FROM versions WHERE document_id=? ORDER BY version", (doc_id,)).fetchall()
+        rows = self._all("SELECT * FROM versions WHERE document_id=? ORDER BY version", (doc_id,))
         return [VersionRecord(version=r["version"], sha256=r["sha256"], size_bytes=r["size_bytes"],
                               filename=r["filename"], extractor=r["extractor"],
                               extractor_version=r["extractor_version"], methods=json.loads(r["methods"]),
@@ -355,22 +389,27 @@ class Vault:
                               original_copy=r["original_copy"]) for r in rows]
 
     def sections(self, doc_id: str, version: int | None = None) -> list[Section]:
-        doc = self._record(doc_id)
-        v = version or doc.current_version
-        rows = self._conn.execute(
-            "SELECT c.section FROM chunks c JOIN versions v ON v.id=c.version_id"
-            " WHERE v.document_id=? AND v.version=? ORDER BY c.ord", (doc_id, v)).fetchall()
-        if not rows and not self._conn.execute(
-                "SELECT 1 FROM versions WHERE document_id=? AND version=?", (doc_id, v)).fetchone():
-            raise LocalMindError(f"document {doc_id} has no version {v}")
+        with self._db():  # record, sections and the existence check see the same state
+            doc = self._record(doc_id)
+            v = version or doc.current_version
+            rows = self._all(
+                "SELECT c.section FROM chunks c JOIN versions v ON v.id=c.version_id"
+                " WHERE v.document_id=? AND v.version=? ORDER BY c.ord", (doc_id, v))
+            if not rows and not self._one("SELECT 1 FROM versions WHERE document_id=? AND version=?", (doc_id, v)):
+                raise LocalMindError(f"document {doc_id} has no version {v}")
         return [Section.model_validate_json(r[0]) for r in rows]
 
     def get_document(self, doc_id: str, version: int | None = None) -> DocumentDetail:
-        record = self._record(doc_id)
-        return DocumentDetail(**record.model_dump(), versions=self._versions(doc_id),
-                              sections=self.sections(doc_id, version))
+        with self._db():
+            record = self._record(doc_id)
+            return DocumentDetail(**record.model_dump(), versions=self._versions(doc_id),
+                                  sections=self.sections(doc_id, version))
 
     def as_extraction(self, doc_id: str, version: int | None = None) -> ExtractionResult:
+        with self._db():
+            return self._as_extraction(doc_id, version)
+
+    def _as_extraction(self, doc_id: str, version: int | None) -> ExtractionResult:
         doc = self._record(doc_id)
         v = next(x for x in self._versions(doc_id) if x.version == (version or doc.current_version))
         return ExtractionResult(
@@ -409,7 +448,7 @@ class Vault:
             params.append(document_id)
         sql.append(" ORDER BY rank LIMIT ? OFFSET ?")
         params += [max(1, min(limit, 1000)), max(0, offset)]
-        rows = self._conn.execute("".join(sql), params).fetchall()
+        rows = self._all("".join(sql), params)
         return [SearchHit(document_id=r["document_id"], collection=r["collection"], filename=r["filename"],
                           version=r["version"], ref=SourceRef.model_validate_json(r["ref"]), ref_label=r["ref_label"],
                           kind=r["kind"], snippet=r["snip"], score=round(-float(r["rank"]), 4)) for r in rows]
@@ -422,12 +461,13 @@ class Vault:
 
     def plan_delete(self, doc_id: str) -> DeletePlan:
         """Step 1: describe what would be deleted and issue a confirmation token. Deletes nothing."""
-        doc = self._record(doc_id)
-        removes = [f"documents/{doc_id}/"] + [
-            v.original_copy for v in self._versions(doc_id)
-            if v.original_copy and self._original_refcount(v.sha256) <= 1]
-        return DeletePlan(document_id=doc_id, filename=doc.filename, collection=doc.collection,
-                          versions=doc.version_count, removes=removes, confirm_token=self._token(doc))
+        with self._db():  # the plan and its token describe one state of the document
+            doc = self._record(doc_id)
+            removes = [f"documents/{doc_id}/"] + [
+                v.original_copy for v in self._versions(doc_id)
+                if v.original_copy and self._original_refcount(v.sha256) <= 1]
+            return DeletePlan(document_id=doc_id, filename=doc.filename, collection=doc.collection,
+                              versions=doc.version_count, removes=removes, confirm_token=self._token(doc))
 
     def delete_document(self, doc_id: str, confirm_token: str) -> DeletePlan:
         """Step 2: delete the document, its versions, index entries and generated files.
@@ -451,9 +491,8 @@ class Vault:
         return plan
 
     def _original_refcount(self, sha: str) -> int:
-        row = self._conn.execute("SELECT COUNT(*) FROM versions WHERE sha256=? AND original_copy IS NOT NULL",
-                                 (sha,)).fetchone()
-        return int(row[0])
+        rows = self._all("SELECT COUNT(*) FROM versions WHERE sha256=? AND original_copy IS NOT NULL", (sha,))
+        return int(rows[0][0])
 
     # ------------------------------------------------------------------ derived files
 
@@ -473,11 +512,13 @@ class Vault:
     def _manifest_payload(self, name: str) -> dict[str, Any] | None:
         """The collection manifest as it should be now, built from the database. Used both to write the file and
         to check it, so the two can never drift apart. None if the collection does not exist."""
-        info = next((ci for ci in self.list_collections() if ci.name == name), None)
-        if info is None:
-            return None
+        with self._db():  # collection info and document list from the same state
+            info = next((ci for ci in self.list_collections() if ci.name == name), None)
+            if info is None:
+                return None
+            listed = self.list_documents(name)
         docs = [{"id": d.id, "filename": d.filename, "file_type": d.file_type, "current_version": d.current_version,
-                 "path": f"documents/{d.id}/extracted.md"} for d in self.list_documents(name)]
+                 "path": f"documents/{d.id}/extracted.md"} for d in listed]
         return {"collection": info.model_dump(), "documents": docs}
 
     def _write_collection_manifest(self, name: str, *, immediate: bool = False) -> None:
@@ -496,7 +537,13 @@ class Vault:
         newest committed state: a slower process can no longer overwrite a newer manifest with an older one.
         Never taken inside ``_tx()`` and never held while waiting for the database write lock, so the two locks
         cannot deadlock. Not re-entrant: callers holding it use ``_write_manifest_locked``.
+
+        Lock order: this lock first, then ``_db`` inside it. Taking it while this thread holds ``_db`` could deadlock
+        against a thread that holds this lock and waits for ``_db``, so that is refused outright.
         """
+        if getattr(self._db_depth, "n", 0):
+            raise RuntimeError("internal lock-order error: the manifest lock was requested while holding the "
+                               "database lock")
         with self._manifest_thread_lock, tempfiles.exclusive_lock(self.layout.manifest_lock):
             yield
 
@@ -518,30 +565,33 @@ class Vault:
     # ------------------------------------------------------------------ status & integrity
 
     def status(self) -> VaultStatus:
-        one = lambda sql: int(self._conn.execute(sql).fetchone()[0])  # noqa: E731
-        return VaultStatus(home=str(self.home), schema_version=current_version(self._conn),
-                           vault_id=self._meta("vault_id"), documents=one("SELECT COUNT(*) FROM documents"),
-                           versions=one("SELECT COUNT(*) FROM versions"), sections=one("SELECT COUNT(*) FROM chunks"),
-                           collections=one("SELECT COUNT(*) FROM collections"),
-                           db_bytes=self.layout.db.stat().st_size, keep_originals=self.settings.keep_originals)
+        with self._db() as c:  # all counts from the same state
+            one = lambda sql: int(c.execute(sql).fetchone()[0])  # noqa: E731
+            return VaultStatus(home=str(self.home), schema_version=current_version(c),
+                               vault_id=self._meta("vault_id"), documents=one("SELECT COUNT(*) FROM documents"),
+                               versions=one("SELECT COUNT(*) FROM versions"),
+                               sections=one("SELECT COUNT(*) FROM chunks"),
+                               collections=one("SELECT COUNT(*) FROM collections"),
+                               db_bytes=self.layout.db.stat().st_size, keep_originals=self.settings.keep_originals)
 
     def check(self, repair: bool = False) -> CheckReport:
         """Verify database integrity, the full-text index and derived files; optionally repair files."""
         problems: list[str] = []
         repaired: list[str] = []
         notes: list[str] = []
-        integrity = str(self._conn.execute("PRAGMA integrity_check").fetchone()[0])
+        integrity = str(self._all("PRAGMA integrity_check")[0][0])
         if integrity != "ok":
             problems.append(f"database integrity check failed: {integrity}")
         try:
-            self._conn.execute("INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('integrity-check', 1)")
+            with self._db() as c:
+                c.execute("INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('integrity-check', 1)")
         except sqlite3.DatabaseError as exc:
             problems.append(f"full-text index is inconsistent: {exc}")
             if repair:
                 with self._tx() as c:
                     c.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
                 repaired.append("rebuilt the full-text index")
-        known = {r[0] for r in self._conn.execute("SELECT id FROM documents")}
+        known = {r[0] for r in self._all("SELECT id FROM documents")}
         for doc_id in sorted(known):
             d = self.layout.document_dir(doc_id)
             missing = [n for n in ("extracted.md", "summary.md", "metadata.json") if not (d / n).is_file()]

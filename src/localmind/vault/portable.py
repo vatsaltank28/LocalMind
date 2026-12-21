@@ -77,8 +77,8 @@ def backup(vault: Vault, dest: str | os.PathLike[str] | None = None, *, include_
         snapshot = Path(tmp) / "vault.db"
         out = sqlite3.connect(snapshot)
         try:
-            with vault._lock:
-                vault._conn.backup(out)
+            with vault._db() as conn:
+                conn.backup(out)
             schema = current_version(out)
             out.execute("PRAGMA journal_mode=DELETE")  # self-contained file, no -wal sidecar
         finally:
