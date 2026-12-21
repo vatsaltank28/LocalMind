@@ -239,6 +239,79 @@ def test_atomic_writes_and_cache_writes_use_ownership(tmp_path: Path, sample_md:
     assert leftovers == []
 
 
+# ------------------------------------------------------------- Windows: a scan has the ownership record open (#10)
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to delete an open file")
+
+
+def _open_like_a_scan(side: Path) -> int:
+    return os.open(side, os.O_RDWR | getattr(os, "O_BINARY", 0))
+
+
+@windows_only
+def test_ownership_record_open_in_a_scan_is_still_removed(tmp_path: Path, monkeypatch):
+    """check() opens each record for an instant; a writer finishing right then must not leave its record behind."""
+    handles: list[int] = []
+    monkeypatch.setattr(tempfiles.time, "sleep", lambda s: os.close(handles.pop()) if handles else None)
+    with owned_temp(tmp_path, ".md") as t:
+        handles.append(_open_like_a_scan(tempfiles.owner_of(t)))  # closed when the writer first waits
+    left = sorted(p.name for p in tmp_path.iterdir())
+    for fd in handles:
+        os.close(fd)
+    assert left == []
+
+
+@windows_only
+def test_record_given_up_to_a_scan_is_still_removed(tmp_path: Path, monkeypatch):
+    """A scan that locks a fresh record first makes the writer use another name; the first record must go too."""
+    handles: list[int] = []
+    real = tempfiles._lock_or_raise
+
+    def scan_wins_once(fd: int) -> None:
+        if not used:
+            used.append(True)
+            handles.append(_open_like_a_scan(_sidecars(tmp_path)[0]))
+            real(handles[0])
+        real(fd)
+
+    used: list[bool] = []
+    monkeypatch.setattr(tempfiles, "_lock_or_raise", scan_wins_once)
+    monkeypatch.setattr(tempfiles.time, "sleep", lambda s: os.close(handles.pop()) if handles else None)
+    with owned_temp(tmp_path, ".md"):
+        pass
+    left = sorted(p.name for p in tmp_path.iterdir())
+    for fd in handles:
+        os.close(fd)
+    assert used and left == []
+
+
+@windows_only
+def test_record_that_stays_open_is_left_for_repair_after_a_bounded_wait(tmp_path: Path, monkeypatch):
+    waits: list[float] = []
+    monkeypatch.setattr(tempfiles.time, "sleep", waits.append)
+    with owned_temp(tmp_path, ".md") as t:
+        fd = _open_like_a_scan(tempfiles.owner_of(t))
+    try:
+        assert 0 < sum(waits) < 1  # it retried, never for long, and raised nothing
+        assert _sidecars(tmp_path)
+    finally:
+        os.close(fd)
+    assert scan([tmp_path], repair=True).abandoned
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX: a refused delete is a folder permission, not a race")
+def test_refused_delete_is_not_retried_on_posix(tmp_path: Path, monkeypatch):
+    def refuse(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    waits: list[float] = []
+    monkeypatch.setattr(tempfiles.time, "sleep", waits.append)
+    monkeypatch.setattr(Path, "unlink", refuse)
+    tempfiles._remove_quietly(tmp_path / "x")
+    assert waits == []
+
+
 # ----------------------------------------------------------------------------------- POSIX specifics
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX semantics: open files can be unlinked")

@@ -167,8 +167,19 @@ def exclusive_lock(path: Path, timeout: float = 30.0) -> Iterator[None]:
         os.close(fd)
 
 
+# Windows refuses to delete a file that is open elsewhere, and a scan opens each ownership record for an instant to
+# test its lock. That is transient, so the delete is retried: 1, 2, 4, 8, 16, 32, 50, 50, 50 ms (about 0.2 s).
+_REMOVE_DELAYS = tuple(min(0.001 * 2**i, 0.05) for i in range(9)) if sys.platform == "win32" else ()
+
+
 def _remove_quietly(path: Path) -> None:
-    with suppress(PermissionError):  # held open by another process (Windows); a later repair cleans it up
+    for delay in _REMOVE_DELAYS:
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    with suppress(PermissionError):  # still held open by another process (Windows); a later repair cleans it up
         path.unlink(missing_ok=True)
 
 

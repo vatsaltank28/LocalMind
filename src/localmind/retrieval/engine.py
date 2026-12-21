@@ -166,11 +166,12 @@ def _filters(vault: Vault, opts: RetrievalOptions) -> tuple[str, list[Any], dict
 
 def _keyword(vault: Vault, expr: str, where: str, params: list[Any], pool: int) -> list[tuple[int, float]]:
     # `where` is built by _filters from fixed column names and "?" placeholders only; values are bound.
-    rows = vault._conn.execute(
-        "SELECT c.id, -bm25(chunks_fts, 1.0, 0.2) AS s FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid"  # noqa: S608
-        " JOIN versions v ON v.id = c.version_id JOIN documents d ON d.id = c.document_id"
-        f" WHERE chunks_fts MATCH ? AND {where} ORDER BY bm25(chunks_fts, 1.0, 0.2) LIMIT ?",
-        [expr, *params, pool]).fetchall()
+    with vault._db() as conn:
+        rows = conn.execute(
+            "SELECT c.id, -bm25(chunks_fts, 1.0, 0.2) AS s FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid"  # noqa: S608
+            " JOIN versions v ON v.id = c.version_id JOIN documents d ON d.id = c.document_id"
+            f" WHERE chunks_fts MATCH ? AND {where} ORDER BY bm25(chunks_fts, 1.0, 0.2) LIMIT ?",
+            [expr, *params, pool]).fetchall()
     return [(int(r[0]), float(r[1])) for r in rows]
 
 
@@ -244,11 +245,12 @@ def _load_rows(vault: Vault, cands: dict[int, _Cand]) -> None:
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
         # Only "?" placeholders are interpolated below; ids are bound parameters.
-        rows = vault._conn.execute(
-            "SELECT c.id, c.document_id, c.version_id, c.ord, c.kind, c.text, c.ref, c.ref_label, v.version,"  # noqa: S608
-            " d.current_version, d.filename, d.collection, d.file_type FROM chunks c"
-            " JOIN versions v ON v.id = c.version_id JOIN documents d ON d.id = c.document_id"
-            f" WHERE c.id IN ({', '.join('?' * len(part))})", part).fetchall()
+        with vault._db() as conn:
+            rows = conn.execute(
+                "SELECT c.id, c.document_id, c.version_id, c.ord, c.kind, c.text, c.ref, c.ref_label, v.version,"  # noqa: S608
+                " d.current_version, d.filename, d.collection, d.file_type FROM chunks c"
+                " JOIN versions v ON v.id = c.version_id JOIN documents d ON d.id = c.document_id"
+                f" WHERE c.id IN ({', '.join('?' * len(part))})", part).fetchall()
         for r in rows:
             cands[int(r["id"])].row = r
 
@@ -333,9 +335,10 @@ def _window(text: str, words: list[str], phrases: list[str], size: int | None) -
 def _context(vault: Vault, row: Any) -> str | None:
     if row["kind"] == "heading":
         return None
-    h = vault._conn.execute(
-        "SELECT text, ref_label FROM chunks WHERE version_id=? AND ord<? AND kind='heading' ORDER BY ord DESC LIMIT 1",
-        (row["version_id"], row["ord"])).fetchone()
+    with vault._db() as conn:
+        h = conn.execute(
+            "SELECT text, ref_label FROM chunks WHERE version_id=? AND ord<? AND kind='heading' ORDER BY ord DESC"
+            " LIMIT 1", (row["version_id"], row["ord"])).fetchone()
     return f"Under heading “{h['text']}” ({h['ref_label']})" if h else None
 
 
