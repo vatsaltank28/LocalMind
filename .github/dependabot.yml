@@ -9,6 +9,9 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    # Keep existing lower bounds (e.g. "pydantic>=2.6") when they already allow the new release;
+    # only change a requirement when it blocks the update (e.g. "mcp>=2.3,<3" and an mcp 3.x release).
+    versioning-strategy: increase-if-necessary
     commit-message:
       prefix: "build"
       include: "scope"
