@@ -9,7 +9,6 @@ from __future__ import annotations
 import ast
 import json
 import sqlite3
-import sys
 import threading
 import traceback
 from collections.abc import Callable
@@ -65,26 +64,6 @@ def run_threads(targets: list[Callable[[], None]]) -> list[str]:
     hung = [t.name for t in threads if t.is_alive()]
     assert not hung, f"threads still running after {JOIN_TIMEOUT}s (deadlock?): {hung}"
     return errors
-
-
-# Known, separate Windows defect (not thread safety): Path.resolve() can return the extended "\\?\C:\..." form while a
-# file is being replaced, and Layout.abs then wrongly reports a vault path as escaping the vault. It surfaces only
-# when check() runs while files are being written. Tracked in issue #9; Layout.abs is deliberately unchanged here.
-KNOWN_WINDOWS_PATH_RACE = "ValueError: stored path escapes the vault: "
-
-
-def known_windows_path_race_only(errors: list[str]) -> bool:
-    """True only on Windows and only if every failure's final exception is exactly the known Layout.abs error."""
-    return sys.platform == "win32" and bool(errors) and all(
-        e.strip().splitlines()[-1].startswith(KNOWN_WINDOWS_PATH_RACE) for e in errors)
-
-
-def finish(errors: list[str]) -> None:
-    """Fail on any error, except an xfail when the only errors are the known Windows Layout.abs race."""
-    if known_windows_path_race_only(errors):
-        pytest.xfail("known Windows Path.resolve() extended-path race in Layout.abs (issue #9); "
-                     f"{len(errors)} check() call(s) hit it")
-    assert not errors, "\n".join(errors)
 
 
 def manifest_ids(home: Path, collection: str = "default") -> set[str]:
@@ -158,10 +137,8 @@ def test_check_while_other_threads_import(home: Path, tmp_path: Path):
                 v.check()
 
         errors = run_threads([importers, checker])
-        if not known_windows_path_race_only(errors):
-            assert not errors, "\n".join(errors)
-        assert_consistent(v, home, 24)  # verified even when the known race was hit
-        finish(errors)
+        assert not errors, "\n".join(errors)
+        assert_consistent(v, home, 24)
 
 
 def test_other_threads_never_see_uncommitted_or_rolled_back_rows(home: Path):
@@ -243,12 +220,10 @@ def test_manifest_writers_and_checks_across_collections_do_not_deadlock(home: Pa
             assert not inner, "\n".join(inner)
 
         errors = run_threads([work, checker, checker])
-        if not known_windows_path_race_only(errors):
-            assert not errors, "\n".join(errors)
+        assert not errors, "\n".join(errors)
         for name in ("default", "other", *(f"extra-{i}" for i in range(10))):
             assert manifest_ids(home, name) == {d.id for d in v.list_documents(name)}
-        assert v.check().ok  # verified even when the known race was hit
-        finish(errors)
+        assert v.check().ok
 
 
 def test_manifest_lock_refuses_to_start_inside_the_database_lock(home: Path):
@@ -258,18 +233,6 @@ def test_manifest_lock_refuses_to_start_inside_the_database_lock(home: Path):
             pass
         with v._manifest_lock(), v._db():  # the permitted order
             pass
-
-
-def test_known_race_filter_never_hides_other_failures(monkeypatch: pytest.MonkeyPatch):
-    known = "Traceback ...\nValueError: stored path escapes the vault: 'documents/x/versions/v1.md'\n"
-    other = "Traceback ...\nsqlite3.InterfaceError: bad parameter or other API misuse\n"
-    monkeypatch.setattr(sys, "platform", "win32")
-    assert known_windows_path_race_only([known, known])
-    assert not known_windows_path_race_only([])
-    assert not known_windows_path_race_only([known, other])
-    assert not known_windows_path_race_only(["Traceback ...\nValueError: something else\n"])
-    monkeypatch.setattr(sys, "platform", "linux")
-    assert not known_windows_path_race_only([known])
 
 
 def test_connection_is_only_used_through_the_lock():
