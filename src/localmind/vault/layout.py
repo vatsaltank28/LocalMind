@@ -49,12 +49,28 @@ class Layout:
     def abs(self, rel: str) -> Path:
         """Resolve a stored relative path, refusing anything that escapes the vault."""
         candidate = (self.home / PurePosixPath(rel)).resolve()
-        if not candidate.is_relative_to(self.home.resolve()):
+        if not _plain(candidate).is_relative_to(_plain(self.home.resolve())):
             raise ValueError(f"stored path escapes the vault: {rel!r}")
         return candidate
 
     def document_dir(self, doc_id: str) -> Path:
         return self.documents / doc_id
+
+
+def _plain(path: Path) -> Path:
+    r"""A resolved path in its plain Windows spelling, for comparison only; unchanged on other systems.
+
+    ``Path.resolve()`` can return the extended spelling (``\\?\C:\...``, ``\\?\UNC\server\...``) of a file that is being
+    replaced at that instant. Only those two forms are rewritten; any other device path stays different from the vault.
+    """
+    if sys.platform != "win32":
+        return path
+    text = str(path)
+    if text[:8].upper() == "\\\\?\\UNC\\":
+        text = "\\\\" + text[8:]
+    elif re.match(r"\\\\\?\\[A-Za-z]:\\", text):
+        text = text[4:]
+    return Path(os.path.normpath(text))  # Windows takes ".." literally in the extended form, so collapse it here
 
 
 def safe_name(name: str, max_len: int = 80) -> str:
