@@ -9,6 +9,12 @@ Dates on the development phases are Git commit dates.
 ## [Unreleased]
 
 - Fixed a Windows vault-path check that could reject valid paths when `Path.resolve()` returned an extended-length path during concurrent file replacement. Drive and UNC path spellings are normalised for comparison while symlink resolution and outside-vault rejection remain intact.
+- One `Vault` instance can now be shared safely between threads: every use of its database connection is
+  serialised, so threads no longer interleave statements or see each other's uncommitted changes.
+- A transaction whose commit fails is now rolled back instead of being left open for later statements to join.
+- On Windows, removing a temporary file's ownership record is retried briefly when `check()` has it open, so it
+  is no longer left behind and reported as a leftover file.
+- Tests: the expected-failure workaround for the Windows extended-path problem was removed, now that it is fixed.
 
 ## [0.1.0] - 2026-12-20
 
