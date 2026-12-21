@@ -360,13 +360,160 @@ def test_two_processes_share_one_vault(home: Path, sample_pdf, sample_docx, samp
     batch_a = [str(sample_pdf), str(sample_docx), str(sample_pptx), str(sample_csv)]
     batch_b = [str(sample_xlsx), str(sample_json), str(sample_pdf), str(sample_csv)]  # overlapping files
     env = CHILD_ENV
-    procs = [subprocess.Popen([sys.executable, "-c", textwrap.dedent(CONCURRENT), str(home), *b], env=env,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for b in (batch_a, batch_b)]
-    results = [p.communicate(timeout=180) for p in procs]
-    assert all(p.returncode == 0 for p in procs), results
+    results = run_concurrently(
+        [[sys.executable, "-c", textwrap.dedent(CONCURRENT), str(home), *b] for b in (batch_a, batch_b)], env)
     with Vault(home) as v:
         assert v.status().documents == 6  # overlaps were deduplicated, nothing lost
         assert v.check().ok
+        assert manifest_ids(home) == {d.id for d in v.list_documents("default")}
+    assert results
+
+
+def run_concurrently(commands: list[list[str]], env: dict[str, str], timeout: float = 180) -> list[str]:
+    """Start every command at once and wait for all. On any failure, report each child's exit code and its full
+    stdout and stderr (so a traceback is never cut short). Children still running are killed, never leaked."""
+    procs = [subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+             for cmd in commands]
+    outputs: list[tuple[int | None, str, str]] = []
+    try:
+        for p in procs:
+            out, err = p.communicate(timeout=timeout)
+            outputs.append((p.returncode, out, err))
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.communicate()
+    if any(code != 0 for code, _, _ in outputs):
+        report = "\n".join(f"--- child {i}: exit {code}\n[stdout]\n{out}\n[stderr]\n{err}"
+                           for i, (code, out, err) in enumerate(outputs))
+        pytest.fail(f"a concurrent child process failed:\n{report}", pytrace=False)
+    return [out for _, out, _ in outputs]
+
+
+def manifest_ids(home: Path, collection: str = "default") -> set[str]:
+    data = json.loads((home / "collections" / collection / "collection.json").read_text(encoding="utf-8"))
+    return {d["id"] for d in data["documents"]}
+
+
+def test_concurrent_imports_leave_a_complete_manifest(home: Path, tmp_path: Path):
+    """Four processes import distinct files into one collection at once. Every import must succeed and the final
+    collection.json must list every document in the database: no writer may overwrite a newer manifest with an
+    older one, and no Windows rename conflict may surface as an error."""
+    Vault(home).close()
+    workers, per_worker = 4, 6
+    batches = []
+    for w in range(workers):
+        files = []
+        for i in range(per_worker):
+            f = tmp_path / "in" / f"w{w}-{i}.csv"
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(f"worker,item\n{w},{i}\n", encoding="utf-8")
+            files.append(str(f))
+        batches.append(files)
+    run_concurrently([[sys.executable, "-c", textwrap.dedent(CONCURRENT), str(home), *b] for b in batches],
+                     CHILD_ENV)
+    with Vault(home) as v:
+        ids = {d.id for d in v.list_documents("default")}
+        assert len(ids) == workers * per_worker
+        assert manifest_ids(home) == ids
+        assert v.check().ok
+
+
+MANIFEST_HAMMER = """
+    import sys
+    from localmind.vault import Vault
+    v = Vault(sys.argv[1])
+    for _ in range(int(sys.argv[2])):
+        v._write_collection_manifest("default")
+        v.check()  # reads and compares the manifest while the other processes rewrite it
+    v.close()
+"""
+
+
+def test_concurrent_manifest_writes_and_checks(home: Path, sample_csv, sample_json):
+    """Several processes rewrite and verify one collection.json in a tight loop. Before the cross-process lock
+    and the rename retry this raised PermissionError on Windows within a few hundred iterations."""
+    with Vault(home) as v:
+        v.import_file(sample_csv)
+        v.import_file(sample_json)
+        expected = {d.id for d in v.list_documents("default")}
+    run_concurrently([[sys.executable, "-c", textwrap.dedent(MANIFEST_HAMMER), str(home), "60"]] * 3, CHILD_ENV)
+    assert manifest_ids(home) == expected
+    with Vault(home) as v:
+        assert v.check().ok
+
+
+HOLD_MANIFEST_LOCK = """
+    import sys
+    from pathlib import Path
+    from localmind.tempfiles import exclusive_lock
+    with exclusive_lock(Path(sys.argv[1])):
+        print("locked", flush=True)
+        sys.stdin.readline()  # the test kills the process here, with the lock held
+"""
+
+
+def test_crashed_lock_holder_does_not_block_the_vault(vault: Vault, sample_csv):
+    """A process killed while holding the manifest lock must not leave the vault blocked: the operating system
+    releases the lock with the process, so the next write proceeds."""
+    from localmind.tempfiles import exclusive_lock
+
+    holder = subprocess.Popen([sys.executable, "-c", textwrap.dedent(HOLD_MANIFEST_LOCK),
+                               str(vault.layout.manifest_lock)], env=CHILD_ENV, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == "locked", holder.stderr.read() if holder.stderr else ""
+        with pytest.raises(TimeoutError), exclusive_lock(vault.layout.manifest_lock, timeout=0.2):
+            pass  # held by the live process: a bounded wait, then a clear error
+        holder.kill()
+        holder.communicate(timeout=30)
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.communicate()
+    vault.import_file(sample_csv)  # the dead holder's lock is gone
+    assert manifest_ids(vault.home) == {d.id for d in vault.list_documents("default")}
+    assert vault.check().ok
+
+
+def test_replace_retries_only_transient_windows_permission_errors(tmp_path: Path, monkeypatch):
+    from localmind.vault import layout
+
+    monkeypatch.setattr(layout.time, "sleep", lambda s: None)
+    calls: list[int] = []
+
+    def flaky(failures: int, exc: type[OSError]):
+        def fake(src, dst):
+            calls.append(1)
+            if len(calls) <= failures:
+                raise exc("busy")
+        return fake
+
+    monkeypatch.setattr(layout.sys, "platform", "win32")
+    monkeypatch.setattr(layout.os, "replace", flaky(3, PermissionError))
+    layout.replace_with_retry(tmp_path / "a", tmp_path / "b")  # succeeds on the 4th attempt
+    assert len(calls) == 4
+
+    calls.clear()
+    monkeypatch.setattr(layout.os, "replace", flaky(99, PermissionError))
+    with pytest.raises(PermissionError):
+        layout.replace_with_retry(tmp_path / "a", tmp_path / "b")
+    assert len(calls) == layout.REPLACE_ATTEMPTS  # bounded
+
+    calls.clear()
+    monkeypatch.setattr(layout.os, "replace", flaky(99, FileNotFoundError))
+    with pytest.raises(FileNotFoundError):
+        layout.replace_with_retry(tmp_path / "a", tmp_path / "b")
+    assert len(calls) == 1  # other errors are never retried
+
+    calls.clear()
+    monkeypatch.setattr(layout.sys, "platform", "linux")
+    monkeypatch.setattr(layout.os, "replace", flaky(99, PermissionError))
+    with pytest.raises(PermissionError):
+        layout.replace_with_retry(tmp_path / "a", tmp_path / "b")
+    assert len(calls) == 1  # POSIX renames do not fail this way: no retry
 
 
 # migrations ------------------------------------------------------

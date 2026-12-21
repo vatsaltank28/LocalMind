@@ -19,6 +19,7 @@ LocalMind/
 │   └── versions/v1.md, v2.md …    full extraction of every version, kept forever
 ├── collections/<name>/collection.json   manifest of the collection's documents
 ├── originals/<sha[:2]>/<sha>.<ext>      only if keep_originals = true (content-addressed, stored once)
+├── .manifest.lock                 empty; locked while a collection manifest is written (not backed up)
 ├── backups/   exports/   logs/
 └── cache/extractions/             persistent extraction cache (safe to delete; never backed up)
 ```
@@ -86,11 +87,17 @@ full-text index entries. Timestamps are UTC ISO-8601. Stored file paths are rela
     end**, instead of after every file. Every file is still its own committed transaction.
   - If a batch is killed before its end, the manifest is stale. `check()` compares every field of every
     document entry with the database and reports it; `check(repair=True)` rewrites it immediately.
-  - **Known limits:** while another process's batch is still running, `check()` can report its collection's
-    manifest as stale; that warning is temporary. A repair running at the same moment as another process's
-    import can race with it and leave a stale manifest. Neither affects stored documents, and the next
-    manifest write or `check(repair=True)` reconciles it. Cross-process manifest consistency is **not**
-    guaranteed.
+  - **Manifest writes are serialised across processes** by an exclusive lock on `.manifest.lock` in the vault
+    folder (`msvcrt.locking` on Windows, `flock` elsewhere). The manifest is built from the database *after*
+    the lock is taken, so the last writer always writes the newest committed state: a slower process can no
+    longer overwrite a newer manifest with an older one. `check()` compares and repairs under the same lock.
+    The lock is never held while waiting for the database write lock, so the two cannot deadlock; the operating
+    system releases it if its holder crashes, and waiting for it is bounded (30 s, then a clear error).
+  - On Windows, renaming onto a file that another program has open at that instant fails transiently; the
+    rename is retried (10 attempts, about 1.1 s in total) before the error is raised.
+  - **Known limit:** while another process's batch is still running, `check()` can report its collection's
+    manifest as stale, because the batch writes it only at its end. That warning is temporary and does not
+    affect stored documents.
 - **Temporary files carry proof of ownership.** Before writing a temporary file, a process creates and locks
   a small `<temp>.owner` file next to it, and holds that lock until the temporary file is gone. The operating
   system releases the lock if the process exits or crashes. `check(repair=True)` therefore:

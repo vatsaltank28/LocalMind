@@ -21,6 +21,7 @@ import errno
 import os
 import secrets
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
@@ -132,6 +133,38 @@ def owned_temp(directory: Path, suffix: str = "") -> Iterator[Path]:
         else:  # POSIX: delete while still holding the lock, then close (which releases it)
             _remove_quietly(side)
             os.close(fd)
+
+
+@contextmanager
+def exclusive_lock(path: Path, timeout: float = 30.0) -> Iterator[None]:
+    """Hold an exclusive cross-process lock on ``path`` (created if missing) for the duration of the block.
+
+    Same primitives as the ownership records: ``msvcrt.locking`` on Windows, ``flock`` elsewhere. The operating
+    system releases the lock when the holder exits or crashes, so a killed process can never leave it held.
+    The lock file itself is kept (deleting lock files races with processes about to open them); it is empty.
+    Waiting is a polling loop of non-blocking attempts with a capped backoff, bounded by ``timeout`` seconds;
+    on timeout ``TimeoutError`` is raised instead of waiting forever.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        deadline = time.monotonic() + timeout
+        delay = 0.001
+        while True:
+            try:
+                _lock_or_raise(fd)
+                break
+            except LockHeld:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"timed out after {timeout:g}s waiting for the lock {path}") from None
+                time.sleep(delay)
+                delay = min(delay * 2, 0.05)
+        try:
+            yield
+        finally:
+            _unlock(fd)
+    finally:
+        os.close(fd)
 
 
 def _remove_quietly(path: Path) -> None:

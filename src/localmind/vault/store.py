@@ -86,6 +86,8 @@ class Vault:
             atomic_write_text(self.layout.config, DEFAULT_CONFIG)
         self.settings: Settings = load_settings(self.home)
         self._lock = threading.RLock()
+        # Taken before the cross-process file lock so threads of this process queue on it instead of polling.
+        self._manifest_thread_lock = threading.Lock()
         self._deferred_manifests: set[str] | None = None  # set while inside batch()
         self._conn = connect(self.layout.db)
         migrate(self._conn, self.layout.db, self.layout.backups)
@@ -483,6 +485,22 @@ class Vault:
         if self._deferred_manifests is not None and not immediate:
             self._deferred_manifests.add(name)
             return
+        with self._manifest_lock():
+            self._write_manifest_locked(name)
+
+    @contextmanager
+    def _manifest_lock(self) -> Iterator[None]:
+        """Serialise manifest reads/writes across processes (and threads of this one).
+
+        The manifest is built from the database *after* the lock is taken, so whoever writes last writes the
+        newest committed state: a slower process can no longer overwrite a newer manifest with an older one.
+        Never taken inside ``_tx()`` and never held while waiting for the database write lock, so the two locks
+        cannot deadlock. Not re-entrant: callers holding it use ``_write_manifest_locked``.
+        """
+        with self._manifest_thread_lock, tempfiles.exclusive_lock(self.layout.manifest_lock):
+            yield
+
+    def _write_manifest_locked(self, name: str) -> None:
         payload = self._manifest_payload(name)
         if payload is None:
             return
@@ -555,16 +573,17 @@ class Vault:
         notes += [f"temporary file {self.layout.rel(p)} left alone: {why}" for p, why in temps.errors]
         for name in (ci.name for ci in self.list_collections()):
             manifest = self.layout.collections / name / "collection.json"
-            if not manifest.is_file():
-                problem = f"collection {name}: missing collection.json"
-            elif not self._manifest_is_current(name, manifest):
-                problem = f"collection {name}: collection.json does not match the database (stale)"
-            else:
-                continue
-            problems.append(problem)
-            if repair:
-                self._write_collection_manifest(name, immediate=True)  # written now, even inside batch()
-                repaired.append(f"regenerated collections/{name}/collection.json")
+            with self._manifest_lock():  # no other process is mid-write while it is compared or regenerated
+                if not manifest.is_file():
+                    problem = f"collection {name}: missing collection.json"
+                elif not self._manifest_is_current(name, manifest):
+                    problem = f"collection {name}: collection.json does not match the database (stale)"
+                else:
+                    continue
+                problems.append(problem)
+                if repair:
+                    self._write_manifest_locked(name)  # written now, even inside batch()
+                    repaired.append(f"regenerated collections/{name}/collection.json")
         remaining = problems if not repair else [p for p in problems if "integrity check failed" in p]
         if repair:
             gone = {f"removed {self.layout.rel(p)}" for p, _ in temps.errors}  # a failed removal is not repaired

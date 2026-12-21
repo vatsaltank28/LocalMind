@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+import time
 import unicodedata
 from pathlib import Path, PurePosixPath
 
@@ -32,6 +34,9 @@ class Layout:
         self.logs = home / "logs"
         self.cache = home / "cache" / "extractions"
         self.config = home / "config.toml"
+        # Serialises collection-manifest writes across processes. Kept at the vault root, outside the folders a
+        # backup copies; it is an empty file whose lock the operating system drops when its holder exits.
+        self.manifest_lock = home / ".manifest.lock"
 
     def create(self) -> None:
         for name in DIRS:
@@ -69,4 +74,25 @@ def atomic_write_text(path: Path, text: str) -> None:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
+
+
+# Windows refuses to replace a file that another process has open at that instant (WinError 5 / 32), e.g. a
+# reader or antivirus scanner. That is transient, so the rename is retried: up to 10 attempts with backoff
+# 10, 20, 40, 80, 160, 200, 200, 200, 200 ms (about 1.1 s in total) before the error is raised.
+REPLACE_ATTEMPTS = 10
+_REPLACE_DELAYS = tuple(min(0.01 * 2**i, 0.2) for i in range(REPLACE_ATTEMPTS - 1))
+
+
+def replace_with_retry(src: Path, dst: Path) -> None:
+    """``os.replace``, retrying only a transient ``PermissionError`` on Windows; every other error is raised."""
+    if sys.platform != "win32":
+        os.replace(src, dst)
+        return
+    for delay in _REPLACE_DELAYS:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    os.replace(src, dst)  # last attempt: its error, if any, propagates
