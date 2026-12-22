@@ -234,12 +234,13 @@ def test_ocr_confidence_and_query_coverage_are_returned(corpus: Vault):
     legacy_section = json.loads(legacy["section"])
     legacy_section.pop("confidence", None)
     corpus._conn.execute(
-        "UPDATE chunks SET section=? WHERE id=?",
+        "UPDATE chunks SET kind='ocr', section=? WHERE id=?",
         (json.dumps(legacy_section), legacy["id"]),
     )
     legacy_result = search(corpus, "server components", mode="full")
-    assert _all_excerpts(legacy_result)
-    assert all(x.ocr_confidence is None for x in _all_excerpts(legacy_result))
+    legacy_excerpt = next(x for x in _all_excerpts(legacy_result) if x.chunk_id == legacy["id"])
+    assert legacy_excerpt.kind == "ocr"
+    assert legacy_excerpt.ocr_confidence is None
 
 
 # 9 ---------------------------------------------------------------- versions
