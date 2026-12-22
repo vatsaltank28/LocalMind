@@ -30,7 +30,9 @@ Each document entry has:
 Each excerpt has:
 - `text`, which is **verbatim** stored text; a window is marked with `…` and `truncated=true`
 - `ref` and `ref_label`: the page, slide, cell range, line range or heading path
-- `relevance` (0–1, relative to the best match in this result) and `coverage` (the share of query words present)
+- `relevance` (0–1, relative to the best match in this result) and `coverage` (the share of query words present in the stored section)
+- `matched_terms` and `missing_terms`: query words present or absent from the full stored section, even when the returned text window is truncated
+- `ocr_confidence` (optional): Tesseract's mean word confidence (0–100) for OCR sections; this is a recognition heuristic, not a probability that the text is correct
 - `similarity` (the absolute cosine, semantic search only)
 - `start` and `end` within the stored section
 - `context` (the nearest heading, in detailed and full modes)

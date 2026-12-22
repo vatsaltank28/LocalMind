@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import socket
 import sys
 from pathlib import Path
@@ -197,6 +198,48 @@ def test_natural_question_drops_filler_words(corpus: Vault):
     r = ask(corpus, "What did I save about React performance?")
     assert r.interpreted.terms == ["react", "performance"]
     assert r.documents[0].filename == "react.md"
+
+
+def test_ocr_confidence_and_query_coverage_are_returned(corpus: Vault):
+    row = corpus._conn.execute(
+        "SELECT id, section FROM chunks WHERE document_id=? AND kind != 'heading' ORDER BY ord LIMIT 1",
+        (corpus.ids["react.md"],),
+    ).fetchone()
+    section = json.loads(row["section"])
+    section["kind"] = "ocr"
+    section["method"] = "ocr"
+    section["confidence"] = 91.7
+    corpus._conn.execute(
+        "UPDATE chunks SET kind='ocr', section=? WHERE id=?",
+        (json.dumps(section), row["id"]),
+    )
+
+    result = search(corpus, "react memo absentword", match="any", mode="full")
+    excerpt = next(x for x in _all_excerpts(result) if x.ocr_confidence is not None)
+    assert excerpt.ocr_confidence == 91.7
+    assert excerpt.matched_terms == ["react", "memo"]
+    assert excerpt.missing_terms == ["absentword"]
+    assert excerpt.coverage == pytest.approx(2 / 3)
+    rendered = render_markdown(result)
+    assert 'ocr_confidence="91.7"' in rendered
+    assert 'coverage="0.67"' in rendered
+    assert 'matched_terms="react, memo"' in rendered
+    assert 'missing_terms="absentword"' in rendered
+
+    # Older stored sections may not have a confidence key at all.
+    legacy = corpus._conn.execute(
+        "SELECT id, section FROM chunks WHERE document_id=? AND kind != 'heading' ORDER BY ord LIMIT 1",
+        (corpus.ids["nextjs.md"],),
+    ).fetchone()
+    legacy_section = json.loads(legacy["section"])
+    legacy_section.pop("confidence", None)
+    corpus._conn.execute(
+        "UPDATE chunks SET section=? WHERE id=?",
+        (json.dumps(legacy_section), legacy["id"]),
+    )
+    legacy_result = search(corpus, "server components", mode="full")
+    assert _all_excerpts(legacy_result)
+    assert all(x.ocr_confidence is None for x in _all_excerpts(legacy_result))
 
 
 # 9 ---------------------------------------------------------------- versions

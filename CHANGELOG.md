@@ -8,6 +8,10 @@ Dates on the development phases are Git commit dates.
 
 ## [Unreleased]
 
+- Retrieval evidence now exposes per-excerpt query coverage, matched and missing query terms, and optional OCR confidence. Older vault sections without confidence remain supported.
+- The Agent Skill now tells agents to inspect partial query matches and treat Tesseract confidence as a heuristic, never as proof that OCR text is correct.
+- Added regression coverage for OCR confidence and query-term transparency in retrieved evidence.
+
 - Fixed a Windows vault-path check that could reject valid paths when `Path.resolve()` returned an extended-length path during concurrent file replacement. Drive and UNC path spellings are normalised for comparison while symlink resolution and outside-vault rejection remain intact.
 - One `Vault` instance can now be shared safely between threads: every use of its database connection is
   serialised, so threads no longer interleave statements or see each other's uncommitted changes.

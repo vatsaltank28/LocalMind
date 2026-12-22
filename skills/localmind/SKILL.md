@@ -4,7 +4,7 @@ description: Answer questions from the user's own saved files (PDFs, Word, Power
 license: Apache-2.0
 compatibility: Needs the localmind command (Python 3.11+, pip install localmind from the project repository) and permission to run shell commands, or the LocalMind MCP server (localmind serve). Works offline. Not usable on platforms without local command or MCP access.
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   project: "LocalMind"
   bridge: "localmind CLI or LocalMind MCP tools"
 ---
@@ -45,11 +45,18 @@ or will process results). Never parse the human `text` format.
    - Natural questions: `localmind ask "<the user's question>" --format markdown`.
    - Exact terms, names, codes or phrases: `localmind search '"exact phrase"' --format markdown`.
    - The default `compact` mode (about 900 tokens) is usually enough. Start there.
-2. **Read the result header.** It says how many documents matched, which search was used, and whether
-   limits applied. If you see `Limits applied` or `more_available`, more evidence exists. Escalate only
-   when the answer needs it: `--mode standard`, then `detailed`, then `full`, or `--offset N` for more
-   documents.
-3. **Answer** using the format in section 3. When a passage needs surrounding context, read the whole
+2. **Read the result header and excerpt metadata.** It says how many documents matched, which search was
+   used, and whether limits applied. Each excerpt also reports `coverage`, `matched_terms` and
+   `missing_terms`; use these to notice partial matches. A missing query term is not evidence for that
+   term. If a key term is missing, try its exact wording with `localmind search`, use `--match any` to
+   inspect partial matches, or read the whole document before answering. If you see `Limits applied` or
+   `more_available`, more evidence exists. Escalate only when needed: `--mode standard`, then `detailed`,
+   then `full`, or `--offset N` for more documents.
+3. **Treat OCR confidence cautiously.** An excerpt may include `ocr_confidence` (0–100), the mean word
+   confidence reported by Tesseract. It is a recognition heuristic, not a probability that the text is
+   correct. Low confidence is a reason to flag uncertainty and inspect the source; high confidence does
+   not guarantee that names, digits or punctuation were read correctly. Never silently repair OCR text.
+4. **Answer** using the format in section 3. When a passage needs surrounding context, read the whole
    document with `localmind library <document_id> --text` (MCP: `localmind_get_document`, which pages
    long text with `text_offset`).
 

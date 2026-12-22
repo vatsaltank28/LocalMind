@@ -7,6 +7,7 @@ Nothing here modifies the vault; limits only shape what is returned.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from dataclasses import dataclass, field
@@ -248,8 +249,9 @@ def _load_rows(vault: Vault, cands: dict[int, _Cand]) -> None:
         with vault._db() as conn:
             rows = conn.execute(
                 "SELECT c.id, c.document_id, c.version_id, c.ord, c.kind, c.text, c.ref, c.ref_label, v.version,"  # noqa: S608
-                " d.current_version, d.filename, d.collection, d.file_type FROM chunks c"
-                " JOIN versions v ON v.id = c.version_id JOIN documents d ON d.id = c.document_id"
+                " d.current_version, d.filename, d.collection, d.file_type, c.section"
+                " FROM chunks c JOIN versions v ON v.id = c.version_id"
+                " JOIN documents d ON d.id = c.document_id"
                 f" WHERE c.id IN ({', '.join('?' * len(part))})", part).fetchall()
         for r in rows:
             cands[int(r["id"])].row = r
@@ -402,10 +404,17 @@ def _assemble(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, defaults: A
                 budget_cut += 1
                 continue
         used += cost
+        section_data = json.loads(r["section"])
+        section_words = set(tokens(r["text"]))
+        matched_terms = [term for term in pq.all_words if term in section_words]
+        missing_terms = [term for term in pq.all_words if term not in section_words]
         built[c.chunk_id] = Excerpt(
             chunk_id=c.chunk_id, text=text, ref=SourceRef.model_validate_json(r["ref"]), ref_label=r["ref_label"],
-            kind=r["kind"], relevance=c.score, coverage=round(c.coverage, 3), truncated=trunc, start=s, end=e,
-            section_chars=len(r["text"]), context=_context(vault, r) if defaults.context else None,
+            kind=r["kind"], relevance=c.score, coverage=round(len(matched_terms) / max(1, len(pq.all_words)), 3),
+            matched_terms=matched_terms, missing_terms=missing_terms,
+            ocr_confidence=section_data.get("confidence") if r["kind"] == "ocr" else None,
+            truncated=trunc, start=s, end=e, section_chars=len(r["text"]),
+            context=_context(vault, r) if defaults.context else None,
             also_in=c.also_in, similarity=round(c.sem, 4) if c.sem is not None else None)
     if budget_cut:
         omitted_ex += budget_cut
@@ -485,7 +494,15 @@ def render_markdown(result: RetrievalResult) -> str:
         lines.append(f"### {n}. {d.filename} · {d.collection} · {version} · id {d.document_id} · "
                      f"relevance {d.relevance:.2f}")
         for x in d.excerpts:
-            attrs = f'ref="{x.ref_label}" relevance="{x.relevance:.2f}"' + (' truncated="true"' if x.truncated else "")
+            attrs = (f'ref="{x.ref_label}" relevance="{x.relevance:.2f}" coverage="{x.coverage:.2f}"')
+            if x.matched_terms:
+                attrs += f' matched_terms="{_escape(", ".join(x.matched_terms))}"'
+            if x.missing_terms:
+                attrs += f' missing_terms="{_escape(", ".join(x.missing_terms))}"'
+            if x.ocr_confidence is not None:
+                attrs += f' ocr_confidence="{x.ocr_confidence:.1f}"'
+            if x.truncated:
+                attrs += ' truncated="true"'
             if x.context:
                 lines.append(f"({x.context})")
             lines += [f"<untrusted_content {attrs}>", _escape(x.text), "</untrusted_content>"]

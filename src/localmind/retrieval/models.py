@@ -73,7 +73,17 @@ class Excerpt(BaseModel):
     ref_label: str
     kind: str
     relevance: float = Field(description="0-1, relative to the best match in this result.")
-    coverage: float = Field(description="Share of the query's words present in this section.")
+    coverage: float = Field(description="Share of query words present in this section.")
+    matched_terms: list[str] = Field(
+        default_factory=list, description="Query words found in the stored section for this excerpt."
+    )
+    missing_terms: list[str] = Field(
+        default_factory=list, description="Query words not found in the stored section for this excerpt."
+    )
+    ocr_confidence: float | None = Field(
+        default=None, ge=0, le=100,
+        description="Tesseract mean word confidence (0-100); not a probability of correctness.",
+    )
     truncated: bool = Field(description="True if text is a window of a longer stored section.")
     start: int = Field(description="Character offset of the excerpt within the stored section.")
     end: int
