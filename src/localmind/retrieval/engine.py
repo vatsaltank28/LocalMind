@@ -405,9 +405,9 @@ def _assemble(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, defaults: A
                 continue
         used += cost
         section_data = json.loads(r["section"])
-        section_words = set(tokens(r["text"]))
-        matched_terms = [term for term in pq.all_words if term in section_words]
-        missing_terms = [term for term in pq.all_words if term not in section_words]
+        # Reuse the token set computed once per candidate in _retrieve; do not tokenize again.
+        matched_terms = [term for term in pq.all_words if term in c.toks]
+        missing_terms = [term for term in pq.all_words if term not in c.toks]
         built[c.chunk_id] = Excerpt(
             chunk_id=c.chunk_id, text=text, ref=SourceRef.model_validate_json(r["ref"]), ref_label=r["ref_label"],
             kind=r["kind"], relevance=c.score, coverage=round(len(matched_terms) / max(1, len(pq.all_words)), 3),

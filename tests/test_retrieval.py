@@ -219,7 +219,7 @@ def test_ocr_confidence_and_query_coverage_are_returned(corpus: Vault):
     assert excerpt.ocr_confidence == 91.7
     assert excerpt.matched_terms == ["react", "memo"]
     assert excerpt.missing_terms == ["absentword"]
-    assert excerpt.coverage == pytest.approx(2 / 3)
+    assert excerpt.coverage == pytest.approx(0.667)
     rendered = render_markdown(result)
     assert 'ocr_confidence="91.7"' in rendered
     assert 'coverage="0.67"' in rendered
