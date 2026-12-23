@@ -36,9 +36,10 @@ Each excerpt has:
 - `similarity` (the absolute cosine, semantic search only)
 - `start` and `end` within the stored section
 - `context` (the nearest heading, in detailed and full modes)
-- `also_in` (other documents containing the same passage)
+- `also_in` (other documents containing this passage, a near-identical copy, or part of it)
 
 The result also carries:
+- `interpreted.recency`: set when a newer edition was moved ahead of an older one (see below)
 - `interpreted`: which words were searched, which were dropped, the match and search modes used and why, and the filters
 - `totals`: candidates, matching documents, returned, duplicates suppressed, omitted
 - `budget`: mode, limits, characters used, `estimated_tokens`, and how tokens were estimated
@@ -78,11 +79,23 @@ never claims an exact count.
 2. **Keyword score** = 0.65 × coverage + 0.35 × BM25 (normalised). Full-coverage sections outrank
    partial ones.
 3. **Headings** are weighted × 0.75, because a bare heading says less than the passage under it.
-4. **Duplicate suppression.** A section is suppressed when ≥90% of its distinct words appear in a
-   better-ranked section. Within one document the check runs both ways, which catches a PDF table
-   repeated in its page text. Suppressed passages from other documents are named in `also_in`.
-5. **Grouping.** Sections are grouped per document (and per version). Documents are ordered by their
+4. **Newer editions** (`ask` only). When the question contains "current", "currently", "latest", "newest",
+   "now" or "nowadays", the newest edition of a document is moved ahead of older ones.
+   - Two files count as editions of one document only if their opening states the same `Document ID:`, or they
+     have the same title, and both state a `Version:` or both state an ISO `Date:` (or `Effective:`, `Updated:`).
+   - The newer file must score at least 75% of the older one by itself. The older one is still listed.
+   - The version and date are what the file says about itself. LocalMind does not verify them.
+5. **Duplicate suppression.** Within one document, a section is suppressed when ≥90% of its distinct words
+   appear in a better-ranked section or the other way round, which catches a PDF table repeated in its page
+   text. Between documents, a passage is suppressed only when it is contained word for word, or is a near-copy
+   that agrees on every number and negation. Those documents are named in `also_in`, except when only a
+   heading matched. A near-copy can still differ in another word, such as a name.
+6. **Grouping.** Sections are grouped per document (and per version). Documents are ordered by their
    best section.
+
+**Markdown output is shorter than JSON.** To save tokens, `render_markdown` leaves out what can be inferred:
+`matched_terms`; `coverage` when every query word is present; an excerpt's `relevance` when it equals the
+document's; and the collection when it is `default`. JSON has every field.
 
 ## Filters and versions
 

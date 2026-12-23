@@ -46,9 +46,9 @@ or will process results). Never parse the human `text` format.
    - Exact terms, names, codes or phrases: `localmind search '"exact phrase"' --format markdown`.
    - The default `compact` mode (about 900 tokens) is usually enough. Start there.
 2. **Read the result header and excerpt metadata.** It says how many documents matched, which search was
-   used, and whether limits applied. Each excerpt also reports `coverage`, `matched_terms` and
-   `missing_terms`; use these to notice partial matches. A missing query term is not evidence for that
-   term. If a key term is missing, try its exact wording with `localmind search`, use `--match any` to
+   used, and whether limits applied. An excerpt that lacks some query words shows `coverage` and
+   `missing_terms`; use these to notice partial matches (neither shown: every query word is in the section).
+   A missing query term is not evidence for that term. If a key term is missing, try its exact wording with `localmind search`, use `--match any` to
    inspect partial matches, or read the whole document before answering. If you see `Limits applied` or
    `more_available`, more evidence exists. Escalate only when needed: `--mode standard`, then `detailed`,
    then `full`, or `--offset N` for more documents.

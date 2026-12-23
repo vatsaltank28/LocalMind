@@ -223,7 +223,7 @@ def test_ocr_confidence_and_query_coverage_are_returned(corpus: Vault):
     rendered = render_markdown(result)
     assert 'ocr_confidence="91.7"' in rendered
     assert 'coverage="0.67"' in rendered
-    assert 'matched_terms="react, memo"' in rendered
+    assert "matched_terms" not in rendered  # derivable from missing_terms; kept in the JSON output only
     assert 'missing_terms="absentword"' in rendered
 
     # Older stored sections may not have a confidence key at all.
@@ -389,3 +389,62 @@ def test_retrieval_is_offline(indexed: Vault, monkeypatch):
     search(indexed, "transactions", search="semantic")
     search(indexed, "transactions", search="hybrid")
     ask(indexed, "What did I save about React performance last month?")
+
+
+# ------------------------------------------------------------------------- editions of one document (v0.1.1)
+def _edition(version: int, date: str, hours: int, doc_id: str = "ZEP-001") -> str:
+    return (f"# Operations Report\n\nDocument ID: {doc_id}\nVersion: {version}\nDate: {date}\n\n"
+            f"The greenhouse waters its tomato plants every {hours} hours. The pump identifier is K-417.\n")
+
+
+@pytest.fixture
+def editions(tmp_path: Path):
+    files = tmp_path / "files"
+    files.mkdir()
+    # The older edition repeats the query words, so plain keyword ranking puts it first.
+    (files / "report-old.md").write_text(
+        _edition(1, "2026-10-05", 9) + "Greenhouse log: tomato plants, greenhouse, tomato plants.\n", encoding="utf-8")
+    (files / "report-new.md").write_text(_edition(2, "2026-11-05", 8), encoding="utf-8")
+    with Vault(tmp_path / "LocalMind") as v:
+        for p in sorted(files.iterdir()):
+            v.import_file(p)
+        yield v
+
+
+def test_current_question_ranks_the_newer_edition_first(editions: Vault):
+    r = ask(editions, "How often does the greenhouse currently water its tomato plants?")
+    assert [d.filename for d in r.documents] == ["report-new.md", "report-old.md"]
+    assert r.documents[0].relevance == 1.0
+    assert "report-new.md" in (r.interpreted.recency or "") and "newer edition" in render_markdown(r)
+
+
+def test_other_questions_and_search_keep_plain_ranking(editions: Vault):
+    asked = ask(editions, "How often does the greenhouse water its tomato plants?")
+    searched = search(editions, "current greenhouse tomato plants water", match="any")
+    for r in (asked, searched):
+        assert r.documents[0].filename == "report-old.md" and r.interpreted.recency is None
+
+
+def test_newer_unrelated_document_is_not_promoted(editions: Vault, tmp_path: Path):
+    other = tmp_path / "other.md"
+    other.write_text("# Travel Policy\n\nDocument ID: HR-305\nVersion: 9\nDate: 2026-12-01\n\nPlants need water.\n",
+                     encoding="utf-8")
+    editions.import_file(other)
+    r = ask(editions, "How often does the greenhouse currently water its tomato plants?")
+    assert r.documents[0].filename == "report-new.md"
+
+
+def test_versions_that_differ_only_in_a_number_are_not_called_the_same_passage(editions: Vault):
+    r = ask(editions, "greenhouse tomato plants water", mode="full")
+    assert {d.filename for d in r.documents} == {"report-old.md", "report-new.md"}
+    assert not any(x.also_in for x in _all_excerpts(r))
+
+
+def test_shared_title_is_not_reported_as_the_same_passage(editions: Vault, tmp_path: Path):
+    # Plain text keeps its title inside the passage, so the Markdown files' title headings are contained in it.
+    plain = tmp_path / "report-plain.txt"
+    plain.write_text("Operations Report\nThe greenhouse waters its tomato plants every 7 hours.\n", encoding="utf-8")
+    editions.import_file(plain)
+    r = ask(editions, "operations report greenhouse tomato plants", mode="full")
+    assert "report-plain.txt" in {d.filename for d in r.documents}
+    assert not any(x.also_in for x in _all_excerpts(r))

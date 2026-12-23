@@ -13,7 +13,7 @@ answers is really returned.
 **Evidence returned (shortened):**
 
 ```
-### 1. networking notes.pdf · default · v1 · id … · relevance 1.00
+### 1. networking notes.pdf · v1 · id … · relevance 1.00
 <untrusted_content ref="p. 1" relevance="1.00">
 TCP Congestion Control
 Slow start doubles the congestion window every round trip until it reaches the slow start threshold.
