@@ -8,6 +8,9 @@ Dates on the development phases are Git commit dates.
 
 ## [Unreleased]
 
+- Security: the minimum Pillow version is now 13.0.0 (was 10.3). CI temporarily ignores one Pillow advisory that
+  has no patched release yet, CVE-2026-137940; LocalMind does not use the affected `ImageMath` module. See
+  [docs/security.md](docs/security.md#accepted-dependency-vulnerabilities-temporary).
 - Retrieval evidence now exposes per-excerpt query coverage, matched and missing query terms, and optional OCR confidence.
 - Reuse the candidate token set when computing evidence metadata, avoiding duplicate tokenization. Older vault sections without confidence remain supported.
 - The Agent Skill now tells agents to inspect partial query matches and treat Tesseract confidence as a heuristic, never as proof that OCR text is correct.

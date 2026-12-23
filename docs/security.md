@@ -59,7 +59,7 @@ directly.
 | Leaks through logs | Logs record hash prefixes, extractor names, sizes and timings, never document text, file names or folder names. The MCP server logs to stderr at WARNING. | `engine.py` | `test_security.py::test_logs_never_contain_document_text_or_names` |
 | **Repair deleting a temporary file another process is still writing** | Every temporary file is created only after its writer creates and locks a `<temp>.owner` sidecar (`msvcrt.locking` on Windows, `flock` elsewhere), and the lock is held until the temporary file is gone. `check(repair=True)` removes a temporary file only if it can take that lock without waiting. Held lock: kept, reported as in use. Lock check fails unexpectedly: kept, reported. No sidecar (older versions, other programs): kept, reported, never deleted. Age is never used as evidence. The writer re-checks that its sidecar is still the same file (`st_dev`, `st_ino`) after locking, closing the gap between creating and locking it. Used by every atomic write, the extraction cache, original copies and backups. Database and manifest repair continue when cleanup is skipped. | `tempfiles.py`, `vault/store.py` (`check`) | `test_tempfiles.py` (real processes and real OS locks: writers killed after creating the sidecar, after locking and after creating the temporary file; a live writer; repair racing the writer; unexpected lock errors; POSIX-only tests for the sidecar re-check and for unlinking while locked, run on Linux and macOS in CI) |
 | Vault corruption on network storage | Vaults on detectable network filesystems are refused (see [vault.md](vault.md)). | `vault/` | `test_portability.py::test_vault_refused_on_network_storage` and related |
-| Vulnerable dependencies | CI runs `pip-audit` 2.10.1 on the exact package list of every clean install (core, `ocr`, `semantic`, `mcp`, source archive) on all 9 OS and Python combinations. It runs in its own environment, so it never adds packages to the ones being checked. | `.github/workflows/ci.yml` | CI job "Build and clean-install", step "Dependency vulnerability audit" |
+| Vulnerable dependencies | CI runs `pip-audit` 2.10.1 on the exact package list of every clean install (core, `ocr`, `semantic`, `mcp`, source archive) on all 9 OS and Python combinations. It runs in its own environment, so it never adds packages to the ones being checked. One finding is temporarily excepted: see [below](#accepted-dependency-vulnerabilities-temporary). | `.github/workflows/ci.yml` | CI job "Build and clean-install", step "Dependency vulnerability audit" |
 | Unsafe code patterns | Ruff's `S` rules (ported from Bandit) apply in full to `src/`. Exceptions exist only for `tests/` and `tools/` (asserts, fixed local subprocess calls). The library makes no subprocess calls of its own; pytesseract starts Tesseract. | `pyproject.toml` | CI job "Lint, types, licences" |
 | Unreviewed licences | Licence audit of every clean install. See [licensing.md](licensing.md). | `tools/license_audit.py` | `test_license_audit.py` |
 
@@ -89,6 +89,29 @@ directly.
 - **macOS network volumes** and cloud-sync folders are not detected as network storage.
 - **`pip-audit` reports known vulnerabilities only.** It cannot find unknown ones and depends on its
   advisory databases being current.
+
+## Accepted dependency vulnerabilities (temporary)
+
+CI ignores exactly one advisory, by ID. Any other finding, in Pillow or in another package, still fails the build.
+
+**CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9), Pillow: accepted on 2026-12-24, not fixed.**
+
+- **Affected versions:** every Pillow release up to and including 13.0.0, the newest one available on that date.
+- **Problem:** in `PIL.ImageMath`, integer division or modulo of the smallest 32-bit integer by -1 raises a
+  hardware exception. A crafted 32-bit TIFF can supply that value, so a program that runs such an operation on
+  an untrusted image can be crashed.
+- **Risk:** moderate (CVSS 4.0 score 5.7). The impact is loss of availability; the advisory reports no data
+  exposure and no code execution.
+- **Why it is accepted for now:** LocalMind does not use `ImageMath`. A text search of LocalMind's source and of
+  its installed dependencies (development environment, including the `ocr`, `mcp` and `semantic` packages) found
+  no use of it outside Pillow itself. The vulnerable code is still installed: a program that uses `ImageMath` in
+  the same environment remains affected.
+- **Current mitigation:** the minimum Pillow version is 13.0.0, which excludes older releases with many more
+  known vulnerabilities. Images also stay subject to the size, pixel and frame limits above.
+- **Removal condition:** the fix is merged upstream and expected in Pillow 13.1.0. Once a patched release is
+  available and `pip-audit` passes with it, raise the minimum Pillow version to that release, and remove
+  `--ignore-vuln CVE-2026-137940` from `.github/workflows/ci.yml` and this entry. Also remove the exception, or
+  reassess it, if LocalMind or a dependency starts using `ImageMath`.
 
 ## Reporting a vulnerability
 
