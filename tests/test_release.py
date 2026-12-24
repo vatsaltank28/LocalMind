@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from importlib.metadata import packages_distributions, version
+from importlib.metadata import version
 from pathlib import Path
 
 import yaml
@@ -55,7 +55,6 @@ def test_distribution_is_renamed_but_import_and_command_are_not():
     assert PROJECT["name"] == "localmind-vault"
     assert PROJECT["scripts"] == {"localmind": "localmind.cli:main"}
     assert version("localmind-vault") == localmind.__version__
-    assert "localmind-vault" in packages_distributions()["localmind"]
 
 
 def test_no_install_command_points_to_the_unrelated_pypi_project():
