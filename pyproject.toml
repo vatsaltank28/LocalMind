@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "localmind"
-version = "0.1.0"
+version = "0.1.1"
 description = "Your files. Your memory. Any AI. Local-first file extraction and knowledge vault for AI agents."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,7 +31,7 @@ dependencies = [
   "python-docx>=1.1",
   "python-pptx>=0.6.23",
   "openpyxl>=3.1",
-  "Pillow>=10.3",
+  "Pillow>=13.0.0",  # older releases have many known vulnerabilities; see docs/security.md
   "charset-normalizer>=3.3",
   "typer>=0.12",
   "rich>=13.7",

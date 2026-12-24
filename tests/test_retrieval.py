@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import socket
 import sys
 from pathlib import Path
@@ -37,8 +38,9 @@ Static generation caches pages at build time.
     "vue.txt": ("tech", """Vue overview. Computed properties cache derived values; this shared paragraph about caching
 derived values between renders appears in two documents on purpose.
 """),
-    "copy.txt": ("tech", """Copied notes overview. Computed properties cache derived values; this shared paragraph about
-caching derived values between renders appears in two documents on purpose.
+    "copy.txt": ("tech", """Vue overview. Computed properties cache
+derived values; this shared paragraph about caching derived values
+between renders appears in two documents on purpose.
 """),
     "databases.md": ("college", """# Database concepts overview
 
@@ -88,7 +90,7 @@ def test_search_across_at_least_five_documents(corpus: Vault):
     r = search(corpus, "overview", mode="full")
     assert r.totals.matching_documents == 6
     assert len({d.document_id for d in r.documents}) == len(r.documents)  # grouped: one entry per document
-    # vue.txt and copy.txt share a paragraph: one is listed, the other is named in also_in
+    # copy.txt is vue.txt with other line breaks: one is listed, the other is named in also_in
     assert len(r.documents) == 5
     assert any(x.also_in for d in r.documents for x in d.excerpts)
 
@@ -197,6 +199,49 @@ def test_natural_question_drops_filler_words(corpus: Vault):
     r = ask(corpus, "What did I save about React performance?")
     assert r.interpreted.terms == ["react", "performance"]
     assert r.documents[0].filename == "react.md"
+
+
+def test_ocr_confidence_and_query_coverage_are_returned(corpus: Vault):
+    row = corpus._conn.execute(
+        "SELECT id, section FROM chunks WHERE document_id=? AND kind != 'heading' ORDER BY ord LIMIT 1",
+        (corpus.ids["react.md"],),
+    ).fetchone()
+    section = json.loads(row["section"])
+    section["kind"] = "ocr"
+    section["method"] = "ocr"
+    section["confidence"] = 91.7
+    corpus._conn.execute(
+        "UPDATE chunks SET kind='ocr', section=? WHERE id=?",
+        (json.dumps(section), row["id"]),
+    )
+
+    result = search(corpus, "react memo absentword", match="any", mode="full")
+    excerpt = next(x for x in _all_excerpts(result) if x.ocr_confidence is not None)
+    assert excerpt.ocr_confidence == 91.7
+    assert excerpt.matched_terms == ["react", "memo"]
+    assert excerpt.missing_terms == ["absentword"]
+    assert excerpt.coverage == pytest.approx(0.667)
+    rendered = render_markdown(result)
+    assert 'ocr_confidence="91.7"' in rendered
+    assert 'coverage="0.67"' in rendered
+    assert "matched_terms" not in rendered  # derivable from missing_terms; kept in the JSON output only
+    assert 'missing_terms="absentword"' in rendered
+
+    # Older stored sections may not have a confidence key at all.
+    legacy = corpus._conn.execute(
+        "SELECT id, section FROM chunks WHERE document_id=? AND kind != 'heading' ORDER BY ord LIMIT 1",
+        (corpus.ids["nextjs.md"],),
+    ).fetchone()
+    legacy_section = json.loads(legacy["section"])
+    legacy_section.pop("confidence", None)
+    corpus._conn.execute(
+        "UPDATE chunks SET kind='ocr', section=? WHERE id=?",
+        (json.dumps(legacy_section), legacy["id"]),
+    )
+    legacy_result = search(corpus, "server components", mode="full")
+    legacy_excerpt = next(x for x in _all_excerpts(legacy_result) if x.chunk_id == legacy["id"])
+    assert legacy_excerpt.kind == "ocr"
+    assert legacy_excerpt.ocr_confidence is None
 
 
 # 9 ---------------------------------------------------------------- versions
@@ -345,3 +390,62 @@ def test_retrieval_is_offline(indexed: Vault, monkeypatch):
     search(indexed, "transactions", search="semantic")
     search(indexed, "transactions", search="hybrid")
     ask(indexed, "What did I save about React performance last month?")
+
+
+# ------------------------------------------------------------------------- editions of one document (v0.1.1)
+def _edition(version: int, date: str, hours: int, doc_id: str = "ZEP-001") -> str:
+    return (f"# Operations Report\n\nDocument ID: {doc_id}\nVersion: {version}\nDate: {date}\n\n"
+            f"The greenhouse waters its tomato plants every {hours} hours. The pump identifier is K-417.\n")
+
+
+@pytest.fixture
+def editions(tmp_path: Path):
+    files = tmp_path / "files"
+    files.mkdir()
+    # The older edition repeats the query words, so plain keyword ranking puts it first.
+    (files / "report-old.md").write_text(
+        _edition(1, "2026-10-05", 9) + "Greenhouse log: tomato plants, greenhouse, tomato plants.\n", encoding="utf-8")
+    (files / "report-new.md").write_text(_edition(2, "2026-11-05", 8), encoding="utf-8")
+    with Vault(tmp_path / "LocalMind") as v:
+        for p in sorted(files.iterdir()):
+            v.import_file(p)
+        yield v
+
+
+def test_current_question_ranks_the_newer_edition_first(editions: Vault):
+    r = ask(editions, "How often does the greenhouse currently water its tomato plants?")
+    assert [d.filename for d in r.documents] == ["report-new.md", "report-old.md"]
+    assert r.documents[0].relevance == 1.0
+    assert "report-new.md" in (r.interpreted.recency or "") and "newer edition" in render_markdown(r)
+
+
+def test_other_questions_and_search_keep_plain_ranking(editions: Vault):
+    asked = ask(editions, "How often does the greenhouse water its tomato plants?")
+    searched = search(editions, "current greenhouse tomato plants water", match="any")
+    for r in (asked, searched):
+        assert r.documents[0].filename == "report-old.md" and r.interpreted.recency is None
+
+
+def test_newer_unrelated_document_is_not_promoted(editions: Vault, tmp_path: Path):
+    other = tmp_path / "other.md"
+    other.write_text("# Travel Policy\n\nDocument ID: HR-305\nVersion: 9\nDate: 2026-12-01\n\nPlants need water.\n",
+                     encoding="utf-8")
+    editions.import_file(other)
+    r = ask(editions, "How often does the greenhouse currently water its tomato plants?")
+    assert r.documents[0].filename == "report-new.md"
+
+
+def test_versions_that_differ_only_in_a_number_are_not_called_the_same_passage(editions: Vault):
+    r = ask(editions, "greenhouse tomato plants water", mode="full")
+    assert {d.filename for d in r.documents} == {"report-old.md", "report-new.md"}
+    assert not any(x.also_in for x in _all_excerpts(r))
+
+
+def test_shared_title_is_not_reported_as_the_same_passage(editions: Vault, tmp_path: Path):
+    # Plain text keeps its title inside the passage, so the Markdown files' title headings are contained in it.
+    plain = tmp_path / "report-plain.txt"
+    plain.write_text("Operations Report\nThe greenhouse waters its tomato plants every 7 hours.\n", encoding="utf-8")
+    editions.import_file(plain)
+    r = ask(editions, "operations report greenhouse tomato plants", mode="full")
+    assert "report-plain.txt" in {d.filename for d in r.documents}
+    assert not any(x.also_in for x in _all_excerpts(r))

@@ -7,6 +7,7 @@ Nothing here modifies the vault; limits only shape what is returned.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from typing import Any
 
 from localmind.errors import LocalMindError
 from localmind.models import SourceRef
+from localmind.retrieval.duplicates import Comparable, contains, has_all_items, has_run
 from localmind.retrieval.models import (
     MODES,
     Budget,
@@ -24,15 +26,23 @@ from localmind.retrieval.models import (
     RetrievalResult,
     Totals,
 )
-from localmind.retrieval.query import ParsedQuery, fold, fts_expression, parse_query, time_hint, tokens
+from localmind.retrieval.query import (
+    ParsedQuery,
+    asks_for_current,
+    fold,
+    fts_expression,
+    parse_query,
+    time_hint,
+    tokens,
+)
 from localmind.retrieval.semantic import DEFAULT_MODEL, has_embeddings, model_ready, semantic_rank
 from localmind.vault.store import Vault
 
 RRF_K = 60
 SEMANTIC_MIN_COSINE = 0.5  # below this, bge-small matches are usually unrelated (heuristic, see docs)
-DUP_CONTAINMENT = 0.9  # ≥90% of one section's distinct words inside the other counts as the same passage
 EXCERPT_OVERHEAD = 60  # chars counted per excerpt for its citation line
 MIN_SHRUNK_EXCERPT = 120
+NEWER_MIN_RATIO = 0.75  # a newer edition is moved up only if it matches nearly as well as the older one
 HEADING_WEIGHT = 0.75  # a bare heading says less than the passage under it; rank it lower
 
 
@@ -69,15 +79,16 @@ def ask(vault: Vault, question: str, options: RetrievalOptions | None = None, **
     base = options or RetrievalOptions(apply_time_hints=True)
     opts = base.model_copy(update=overrides)
     pq = parse_query(question, drop_stopwords=True)
+    newest = asks_for_current(question)
     hint = time_hint(question) if opts.apply_time_hints and not (opts.imported_after or opts.imported_before) else None
     if hint is None:
-        return _retrieve(vault, pq, opts, question)
+        return _retrieve(vault, pq, opts, question, newest)
     narrowed = _retrieve(vault, pq, opts.model_copy(update={"imported_after": hint.after,
-                                                              "imported_before": hint.before}), question)
+                                                              "imported_before": hint.before}), question, newest)
     narrowed.interpreted.time_filter = f"{hint.phrase}: imported {hint.after} to {hint.before}"
     if narrowed.documents:
         return narrowed
-    wider = _retrieve(vault, pq, opts, question)
+    wider = _retrieve(vault, pq, opts, question, newest)
     wider.interpreted.time_filter = f"{hint.phrase} (no matches in that period; showing all dates)"
     wider.message = (f"Nothing matching was imported {hint.phrase}; these results are from any date."
                      if wider.documents else wider.message)
@@ -188,7 +199,8 @@ def _choose_search(vault: Vault, opts: RetrievalOptions, model: str) -> tuple[st
     return "keyword", f"semantic search not used ({why})"
 
 
-def _retrieve(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, raw: str) -> RetrievalResult:
+def _retrieve(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, raw: str,
+              newest_first: bool = False) -> RetrievalResult:
     defaults = MODES[opts.mode]
     model = opts.embedding_model or DEFAULT_MODEL
     where, params, shown = _filters(vault, opts)
@@ -228,6 +240,7 @@ def _retrieve(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, raw: str) -
         cands = {k: c for k, c in cands.items() if c.coverage >= 1.0}
 
     _score(cands, search_used)
+    recency = _prefer_newer_editions(vault, cands) if newest_first else None
     ordered = sorted(cands.values(), key=lambda c: (-c.score, c.chunk_id))
     if opts.min_relevance:
         ordered = [c for c in ordered if c.score >= opts.min_relevance]
@@ -237,7 +250,7 @@ def _retrieve(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, raw: str) -
                      Interpretation(terms=pq.terms, phrases=pq.phrases, dropped_words=pq.dropped,
                                     match_used=match_used,  # type: ignore[arg-type]
                                     search_used=search_used,  # type: ignore[arg-type]
-                                    search_reason=reason, filters=shown))
+                                    search_reason=reason, filters=shown, recency=recency))
 
 
 def _load_rows(vault: Vault, cands: dict[int, _Cand]) -> None:
@@ -248,8 +261,9 @@ def _load_rows(vault: Vault, cands: dict[int, _Cand]) -> None:
         with vault._db() as conn:
             rows = conn.execute(
                 "SELECT c.id, c.document_id, c.version_id, c.ord, c.kind, c.text, c.ref, c.ref_label, v.version,"  # noqa: S608
-                " d.current_version, d.filename, d.collection, d.file_type FROM chunks c"
-                " JOIN versions v ON v.id = c.version_id JOIN documents d ON d.id = c.document_id"
+                " d.current_version, d.filename, d.collection, d.file_type, c.section"
+                " FROM chunks c JOIN versions v ON v.id = c.version_id"
+                " JOIN documents d ON d.id = c.document_id"
                 f" WHERE c.id IN ({', '.join('?' * len(part))})", part).fetchall()
         for r in rows:
             cands[int(r["id"])].row = r
@@ -278,28 +292,105 @@ def _score(cands: dict[int, _Cand], search_used: str) -> None:
         c.score = round(c.score / best, 4)
 
 
+_ID_LINE = re.compile(r"^\W*(?:document|doc)\s+id\s*:\s*(\S.*?)\s*$", re.IGNORECASE | re.MULTILINE)
+_VERSION_LINE = re.compile(r"^\W*(?:version|revision)\s*:\s*v?(\d+(?:\.\d+)*)\s*$", re.IGNORECASE | re.MULTILINE)
+_DATE_LINE = re.compile(r"^\W*(?:date|effective|effective date|updated|last updated)\s*:\s*(\d{4}-\d{2}-\d{2})\b",
+                        re.IGNORECASE | re.MULTILINE)
+
+
+def _edition(opening: str) -> tuple[str, tuple[int, ...] | None, str | None]:
+    """What a document's opening says about itself: which document it is, its version and its date."""
+    doc_id, version, date = (p.search(opening) for p in (_ID_LINE, _VERSION_LINE, _DATE_LINE))
+    title = next((line for line in opening.splitlines() if line.strip()), "")
+    key = "id:" + fold(doc_id.group(1)) if doc_id else "title:" + " ".join(tokens(title))
+    return key, tuple(int(n) for n in version.group(1).split(".")) if version else None, date.group(1) if date else None
+
+
+def _prefer_newer_editions(vault: Vault, cands: dict[int, _Cand]) -> str | None:
+    """For "current"/"latest" questions: put the newer of two editions of the same document first.
+
+    Two files are editions of one document only if they state the same document ID, or have the same title, and
+    both state a version or both state a date. Files that say nothing about themselves are left alone. The newer
+    file must match nearly as well by itself, so this never promotes a document that does not fit the question.
+    """
+    best: dict[str, _Cand] = {}
+    for c in cands.values():
+        doc = c.row["document_id"]
+        if c.row["version"] == c.row["current_version"] and (doc not in best or c.score > best[doc].score):
+            best[doc] = c
+    leaders = sorted(best.values(), key=lambda c: (-c.score, c.chunk_id))[:20]
+    families: dict[str, list[tuple[_Cand, tuple[int, ...] | None, str | None]]] = {}
+    for c in leaders:
+        with vault._db() as conn:
+            rows = conn.execute("SELECT text FROM chunks WHERE version_id=? ORDER BY ord LIMIT 3",
+                                (c.row["version_id"],)).fetchall()
+        key, version, date = _edition("\n".join(r["text"][:1000] for r in rows))
+        families.setdefault(key, []).append((c, version, date))
+    moved: list[str] = []
+    for members in families.values():
+        if len(members) < 2:
+            continue
+        if all(v for _, v, _ in members):
+            newest = max(members, key=lambda m: (m[1] or (), m[2] or ""))
+        elif all(d for _, _, d in members):
+            newest = max(members, key=lambda m: m[2] or "")
+        else:
+            continue
+        lead, doc = newest[0], newest[0].row["document_id"]
+        top = max(m[0].score for m in members if m is not newest)
+        if lead.score > top or lead.score <= 0 or lead.score < NEWER_MIN_RATIO * top:
+            continue  # already first, or too weak a match to move up
+        factor = top * 1.01 / lead.score
+        for c in cands.values():
+            if c.row["document_id"] == doc:
+                c.score *= factor
+        moved.append(str(lead.row["filename"]))
+    if not moved:
+        return None
+    scale = max(c.score for c in cands.values())
+    for c in cands.values():
+        c.score = round(c.score / scale, 4)
+    return f"newer edition ranked first, by its stated version or date: {', '.join(moved)}"
+
+
+def _already_shown(c: _Cand, k: _Cand, forms: dict[int, Comparable]) -> bool:
+    """Is ``c`` the same piece of the same document as something in ``k``, extracted twice?
+
+    That is a heading printed in the reference of a passage under it, or a heading or table that a PDF page's own
+    text has once more. Here the two are one piece of the file, so nothing said by the author can be lost.
+    """
+    cref, kref = json.loads(c.row["ref"]), json.loads(k.row["ref"])
+    path = cref.get("heading_path") or []
+    if c.row["kind"] == "heading" and path and (kref.get("heading_path") or [])[:len(path)] == path:
+        return True
+    if c.row["file_type"] != "pdf" or cref != kref:
+        return False
+    if (c.row["kind"], k.row["kind"]) == ("heading", "text"):
+        return has_run(forms[k.chunk_id], forms[c.chunk_id])
+    if {c.row["kind"], k.row["kind"]} != {"table", "text"}:
+        return False
+    table, page = (c, k) if c.row["kind"] == "table" else (k, c)
+    return has_all_items(forms[page.chunk_id], forms[table.chunk_id])
+
+
 def _dedupe(ordered: list[_Cand]) -> tuple[list[_Cand], int]:
+    forms = {c.chunk_id: Comparable(c.row["text"]) for c in ordered}
     kept: list[_Cand] = []
     dropped = 0
     for c in ordered:
         dup_of = None
-        if c.toks:
-            for k in kept:
-                shared = len(c.toks & k.toks)
-                inside_kept = shared / len(c.toks) >= DUP_CONTAINMENT
-                # Within one document, a better-ranked section that is itself contained in this one
-                # (e.g. a PDF table repeated in its page text) also makes this one redundant.
-                same_doc = c.row["document_id"] == k.row["document_id"] and c.row["version"] == k.row["version"]
-                kept_inside = same_doc and bool(k.toks) and shared / len(k.toks) >= DUP_CONTAINMENT
-                if inside_kept or kept_inside:
-                    dup_of = k
-                    break
+        for k in kept:
+            same_doc = c.row["document_id"] == k.row["document_id"] and c.row["version"] == k.row["version"]
+            if contains(forms[k.chunk_id], forms[c.chunk_id]) or (same_doc and _already_shown(c, k, forms)):
+                dup_of = k
+                break
         if dup_of is None:
             kept.append(c)
             continue
         dropped += 1
         doc = c.row["document_id"]
-        if doc != dup_of.row["document_id"] and doc not in dup_of.also_in:
+        # A shared title line does not make two documents say the same thing.
+        if c.row["kind"] != "heading" and doc != dup_of.row["document_id"] and doc not in dup_of.also_in:
             dup_of.also_in.append(doc)
     return kept, dropped
 
@@ -402,10 +493,17 @@ def _assemble(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, defaults: A
                 budget_cut += 1
                 continue
         used += cost
+        section_data = json.loads(r["section"])
+        # Reuse the token set computed once per candidate in _retrieve; do not tokenize again.
+        matched_terms = [term for term in pq.all_words if term in c.toks]
+        missing_terms = [term for term in pq.all_words if term not in c.toks]
         built[c.chunk_id] = Excerpt(
             chunk_id=c.chunk_id, text=text, ref=SourceRef.model_validate_json(r["ref"]), ref_label=r["ref_label"],
-            kind=r["kind"], relevance=c.score, coverage=round(c.coverage, 3), truncated=trunc, start=s, end=e,
-            section_chars=len(r["text"]), context=_context(vault, r) if defaults.context else None,
+            kind=r["kind"], relevance=c.score, coverage=round(len(matched_terms) / max(1, len(pq.all_words)), 3),
+            matched_terms=matched_terms, missing_terms=missing_terms,
+            ocr_confidence=section_data.get("confidence") if r["kind"] == "ocr" else None,
+            truncated=trunc, start=s, end=e, section_chars=len(r["text"]),
+            context=_context(vault, r) if defaults.context else None,
             also_in=c.also_in, similarity=round(c.sem, 4) if c.sem is not None else None)
     if budget_cut:
         omitted_ex += budget_cut
@@ -475,22 +573,36 @@ def render_markdown(result: RetrievalResult) -> str:
             f"{t.returned_documents} of {t.matching_documents} matching documents · "
             f"~{b.estimated_tokens} tokens (estimate)")
     lines = [head]
+    if i.recency:
+        lines.append(_escape(i.recency))
     if i.time_filter:
         lines.append(f"time filter: {i.time_filter}")
     lines += ["", f"_{result.notice}_", ""]
     if result.message:
         lines += [result.message, ""]
     for n, d in enumerate(result.documents, start=1):
-        version = f"v{d.version}" + ("" if d.is_current_version else " (older version)")
-        lines.append(f"### {n}. {d.filename} · {d.collection} · {version} · id {d.document_id} · "
-                     f"relevance {d.relevance:.2f}")
+        # Only what differs from the ordinary case is printed: every repeated attribute costs the agent tokens.
+        parts = [d.filename]
+        if d.collection != "default":
+            parts.append(d.collection)
+        parts += [f"v{d.version}" + ("" if d.is_current_version else " (older version)"), f"id {d.document_id}",
+                  f"relevance {d.relevance:.2f}"]
+        lines.append(f"### {n}. " + " · ".join(parts))
         for x in d.excerpts:
-            attrs = f'ref="{x.ref_label}" relevance="{x.relevance:.2f}"' + (' truncated="true"' if x.truncated else "")
+            attrs = f'ref="{x.ref_label}"'
+            if x.relevance != d.relevance:
+                attrs += f' relevance="{x.relevance:.2f}"'
+            if x.missing_terms:  # no missing_terms means every query word is in the section
+                attrs += f' coverage="{x.coverage:.2f}" missing_terms="{_escape(", ".join(x.missing_terms))}"'
+            if x.ocr_confidence is not None:
+                attrs += f' ocr_confidence="{x.ocr_confidence:.1f}"'
+            if x.truncated:
+                attrs += ' truncated="true"'
             if x.context:
                 lines.append(f"({x.context})")
             lines += [f"<untrusted_content {attrs}>", _escape(x.text), "</untrusted_content>"]
             if x.also_in:
-                lines.append(f"(same passage also in: {', '.join(x.also_in)})")
+                lines.append(f"(this passage, or part of it, is also in: {', '.join(x.also_in)})")
         lines.append("")
     if result.limits_applied:
         lines.append("Limits applied: " + "; ".join(result.limits_applied) + ".")

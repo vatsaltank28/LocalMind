@@ -227,6 +227,13 @@ jobs:
       - name: Dependency vulnerability audit (pip-audit, in its own environment)
         # pip-audit and its dependencies never enter the environments being checked: it reads the exact package
         # list frozen from each clean install. --no-deps --disable-pip: audit those pins, resolve nothing.
+        #
+        # TEMPORARY EXCEPTION: CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9), Pillow <= 13.0.0, moderate.
+        # Integer division or modulo of INT32_MIN by -1 in PIL.ImageMath crashes the process. It is NOT fixed here:
+        # no patched Pillow has been released yet. Accepted for now because neither LocalMind nor its installed
+        # dependencies use ImageMath. Only this one ID is ignored; every other finding still fails the job.
+        # REMOVE this exception, and raise the minimum Pillow version, as soon as a patched release is available
+        # (upstream expects 13.1.0). Details: docs/security.md, "Accepted dependency vulnerabilities".
         run: |
           set -euo pipefail
           bin=bin; [ "$RUNNER_OS" = "Windows" ] && bin=Scripts
@@ -235,7 +242,7 @@ jobs:
           for f in "$RUNNER_TEMP"/freeze/*.txt; do
             echo "::group::$(basename "$f" .txt)"
             "$RUNNER_TEMP/pip-audit/$bin/python" -m pip_audit --requirement "$f" --no-deps --disable-pip \
-              --progress-spinner off
+              --progress-spinner off --ignore-vuln CVE-2026-137940
             echo "::endgroup::"
           done
       - name: Upload raw MCP output on failure

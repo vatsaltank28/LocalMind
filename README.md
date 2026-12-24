@@ -16,7 +16,7 @@ machine, and give any agent cited evidence from them.
 
 </div>
 
-> **Status:** alpha. The first release is `0.1.0`. LocalMind is **not on PyPI**; you install it from this
+> **Status:** alpha. The current development version is `0.1.1`. LocalMind is **not on PyPI**; you install it from this
 > repository.
 
 LocalMind turns PDFs, Office documents, notes, spreadsheets and screenshots into a private, searchable vault.

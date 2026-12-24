@@ -411,7 +411,7 @@ def _show(result: Any, fmt: Fmt) -> None:
             for line in x.text.splitlines() or [""]:
                 c.print(f"     {escape(line)}")
             if x.also_in:
-                c.print(f"   [dim]same passage also in {', '.join(x.also_in)}[/]")
+                c.print(f"   [dim]this passage, or part of it, is also in {', '.join(x.also_in)}[/]")
     if result.limits_applied:
         c.print(f"\n[dim]Limits: {escape('; '.join(result.limits_applied))}[/]")
     for s in result.next_steps:

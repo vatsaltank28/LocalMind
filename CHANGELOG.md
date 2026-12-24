@@ -8,6 +8,23 @@ Dates on the development phases are Git commit dates.
 
 ## [Unreleased]
 
+- Security: the minimum Pillow version is now 13.0.0 (was 10.3). CI temporarily ignores one Pillow advisory that
+  has no patched release yet, CVE-2026-137940; LocalMind does not use the affected `ImageMath` module. See
+  [docs/security.md](docs/security.md#accepted-dependency-vulnerabilities-temporary).
+- `ask` ranks the newest edition first when a question asks for the current or latest value, using the document ID
+  or title and the version or date that the files state. The result says when this happened.
+- Fixed duplicate detection hiding passages that only look alike. It used to accept 90% shared words, so passages
+  differing in one word, number or sign could be merged, within a document too. A passage is now suppressed only
+  when its words, numbers and symbols are repeated in the same order, ignoring formatting. The exceptions are headings
+  and PDF tables that the same document's evidence already shows. Reworded copies are now all shown. See
+  [docs/retrieval.md](docs/retrieval.md#how-ranking-works) for what counts as formatting and the known limits.
+- A shared title alone no longer produces an "also in" note.
+- Markdown evidence is shorter: attributes that can be inferred are left out. JSON output keeps every field.
+- Retrieval evidence now exposes per-excerpt query coverage, matched and missing query terms, and optional OCR confidence.
+- Reuse the candidate token set when computing evidence metadata, avoiding duplicate tokenization. Older vault sections without confidence remain supported.
+- The Agent Skill now tells agents to inspect partial query matches and treat Tesseract confidence as a heuristic, never as proof that OCR text is correct.
+- Added regression coverage for OCR confidence and query-term transparency in retrieved evidence.
+
 - Fixed a Windows vault-path check that could reject valid paths when `Path.resolve()` returned an extended-length path during concurrent file replacement. Drive and UNC path spellings are normalised for comparison while symlink resolution and outside-vault rejection remain intact.
 - One `Vault` instance can now be shared safely between threads: every use of its database connection is
   serialised, so threads no longer interleave statements or see each other's uncommitted changes.

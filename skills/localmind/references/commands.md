@@ -46,7 +46,7 @@ Every command accepts `--format text|markdown|json` (`-f`). Agents should use `m
   `relevance`, `excerpts[]`.
 - `excerpts[]`: `text` (verbatim), `ref_label` (cite this), `ref` (structured: `kind`, `page`, `slide`,
   `sheet`, `cell_range`, `line_start`/`line_end`, `heading_path`), `relevance` (0–1, relative to the
-  best match), `truncated`, `context`, `also_in` (other documents with the same passage).
+  best match), `truncated`, `context`, `also_in` (other documents with this passage or part of it).
 - `interpreted`: `terms`, `phrases`, `dropped_words`, `search_used`, `search_reason`, `match_used`,
   `filters`, `time_filter`.
 - `totals`: matching, returned and omitted counts, plus `duplicates_suppressed`.

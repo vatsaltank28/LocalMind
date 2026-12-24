@@ -30,13 +30,16 @@ Each document entry has:
 Each excerpt has:
 - `text`, which is **verbatim** stored text; a window is marked with `…` and `truncated=true`
 - `ref` and `ref_label`: the page, slide, cell range, line range or heading path
-- `relevance` (0–1, relative to the best match in this result) and `coverage` (the share of query words present)
+- `relevance` (0–1, relative to the best match in this result) and `coverage` (the share of query words present in the stored section)
+- `matched_terms` and `missing_terms`: query words present or absent from the full stored section, even when the returned text window is truncated
+- `ocr_confidence` (optional): Tesseract's mean word confidence (0–100) for OCR sections; this is a recognition heuristic, not a probability that the text is correct
 - `similarity` (the absolute cosine, semantic search only)
 - `start` and `end` within the stored section
 - `context` (the nearest heading, in detailed and full modes)
-- `also_in` (other documents containing the same passage)
+- `also_in` (other documents containing this passage, or whole sentences of it, apart from formatting)
 
 The result also carries:
+- `interpreted.recency`: set when a newer edition was moved ahead of an older one (see below)
 - `interpreted`: which words were searched, which were dropped, the match and search modes used and why, and the filters
 - `totals`: candidates, matching documents, returned, duplicates suppressed, omitted
 - `budget`: mode, limits, characters used, `estimated_tokens`, and how tokens were estimated
@@ -76,11 +79,33 @@ never claims an exact count.
 2. **Keyword score** = 0.65 × coverage + 0.35 × BM25 (normalised). Full-coverage sections outrank
    partial ones.
 3. **Headings** are weighted × 0.75, because a bare heading says less than the passage under it.
-4. **Duplicate suppression.** A section is suppressed when ≥90% of its distinct words appear in a
-   better-ranked section. Within one document the check runs both ways, which catches a PDF table
-   repeated in its page text. Suppressed passages from other documents are named in `also_in`.
-5. **Grouping.** Sections are grouped per document (and per version). Documents are ordered by their
+4. **Newer editions** (`ask` only). When the question contains "current", "currently", "latest", "newest",
+   "now" or "nowadays", the newest edition of a document is moved ahead of older ones.
+   - Two files count as editions of one document only if their opening states the same `Document ID:`, or they
+     have the same title, and both state a `Version:` or both state an ISO `Date:` (or `Effective:`, `Updated:`).
+   - The newer file must score at least 75% of the older one by itself. The older one is still listed.
+   - The version and date are what the file says about itself. LocalMind does not verify them.
+5. **Duplicate suppression.** A passage is suppressed only when a better-ranked one repeats it: the same words,
+   numbers and symbols in the same order, either as the whole passage or as whole sentences of it. There is no
+   similarity threshold, so passages that differ in one word ("does" / "doesn't", "once" / "twice") are both kept.
+   - **Ignored as formatting:** spacing and line breaks, common Markdown marks, bullets, quotation marks,
+     hyphens, and punctuation such as commas and full stops. These marks still count in the cases LocalMind
+     recognises as meaningful, such as `-5`, `1.5`, `(500)`, `6'` and `C#`. Letter case always counts.
+   - **Known limits:** a difference made only by an ignored mark is not seen ("Stop, Tomas" / "Stop Tomas").
+     Sentences are found by their punctuation, so an abbreviation can look like a sentence end. A repeated
+     sentence can mean something else in its new surroundings. Reworded copies are not detected and are all shown.
+   - **PDF tables:** a table and the text of its own page are treated as repeats when the page text has every
+     item of the table, in any order. Only the better-ranked one is returned, so if that is the table, other
+     text on the page may be left out. Read the whole document when that matters.
+   - **Headings:** a heading is left out when a passage under it is shown, because the passage's reference already
+     includes it, or when the text of the same PDF page has it.
+   - Other documents that repeat a passage are named in `also_in`, except when only a heading matched.
+6. **Grouping.** Sections are grouped per document (and per version). Documents are ordered by their
    best section.
+
+**Markdown output is shorter than JSON.** To save tokens, `render_markdown` leaves out what can be inferred:
+`matched_terms`; `coverage` when every query word is present; an excerpt's `relevance` when it equals the
+document's; and the collection when it is `default`. JSON has every field.
 
 ## Filters and versions
 

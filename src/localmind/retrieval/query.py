@@ -76,6 +76,14 @@ def parse_query(text: str, drop_stopwords: bool = True) -> ParsedQuery:
     return ParsedQuery(raw=text, terms=words, phrases=phrases, dropped=dropped)
 
 
+_CURRENT = frozenset(["current", "currently", "latest", "newest", "now", "nowadays"])
+
+
+def asks_for_current(question: str) -> bool:
+    """True when the question asks for the present state ("current", "latest"), so the newest edition matters."""
+    return not _CURRENT.isdisjoint(tokens(question))
+
+
 def _quote(s: str) -> str:
     return '"' + s.replace('"', '""') + '"'
 
