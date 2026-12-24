@@ -2,7 +2,7 @@
 name: localmind
 description: Answer questions from the user's own saved files (PDFs, Word, PowerPoint, Excel, notes, screenshots) using LocalMind, a private knowledge vault on their machine, with exact citations to page, slide, cell or line. Use whenever the user asks what they saved, studied, noted or have on file about a topic ("what did I save about TCP?", "check my notes", "compare my two reports", "find the slide about pricing", "what does my contract say"), wants files added to their knowledge base, or asks you to remember documents across conversations, even if they never say "LocalMind".
 license: Apache-2.0
-compatibility: Needs the localmind command (Python 3.11+, pip install localmind from the project repository) and permission to run shell commands, or the LocalMind MCP server (localmind serve). Works offline. Not usable on platforms without local command or MCP access.
+compatibility: Needs the localmind command (Python 3.11+, package localmind-vault, installed from its GitHub repository) and permission to run shell commands, or the LocalMind MCP server (localmind serve). Works offline. Not usable on platforms without local command or MCP access.
 metadata:
   version: "0.1.1"
   project: "LocalMind"

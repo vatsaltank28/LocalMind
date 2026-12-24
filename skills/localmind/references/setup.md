@@ -5,10 +5,11 @@ LocalMind MCP tools. Installing the skill and the `localmind` command depends on
 
 ## Install LocalMind (all platforms)
 
-LocalMind isn't on PyPI yet. Install it from the project repository:
+LocalMind isn't on PyPI yet, and the PyPI project called `localmind` is unrelated: don't install that one. This
+package is called `localmind-vault`. Install it from the project repository:
 
 ```bash
-git clone <repository> localmind && cd localmind
+git clone https://github.com/vatsaltank28/LocalMind localmind && cd localmind
 python -m venv .venv
 .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install .                   # add ".[ocr]", ".[semantic]" or ".[mcp]" for optional features

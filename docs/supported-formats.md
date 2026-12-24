@@ -30,7 +30,7 @@ refused with an error.
 ## OCR setup (optional)
 
 ```bash
-pip install "localmind[ocr]"
+pip install "localmind-vault[ocr] @ git+https://github.com/vatsaltank28/LocalMind"
 ```
 
 You also need the Tesseract program:

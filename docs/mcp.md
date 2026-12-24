@@ -15,7 +15,8 @@ remote or HTTP transport, and the server never needs the network.
 ## Install and run
 
 ```bash
-pip install "localmind[mcp]"        # the MCP SDK brings a web stack, so it is an optional extra
+# The MCP SDK brings a web stack, so it is an optional extra.
+pip install "localmind-vault[mcp] @ git+https://github.com/vatsaltank28/LocalMind"
 localmind init
 localmind serve --allow-dir "D:\Notes" --allow-dir "D:\College"   # agents may read only these folders
 localmind serve --allow-dir "D:\Notes" --allow-write-dir "D:\LocalMind-out"   # plus custom backup/export/restore

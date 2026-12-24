@@ -625,7 +625,7 @@ def test_server_works_without_semantic_dependencies(tmp_path: Path, files: Path)
     st, search, index, sem = run_session(tmp_path / "LM", fn, sitecustomize=HIDE_SEMANTIC, tmp=tmp_path)
     assert st["semantic"]["installed"] is False
     assert not search[0] and json.loads(search[1])["interpreted"]["search_used"] == "keyword"
-    assert index[0] and "localmind[semantic]" in index[1]
+    assert index[0] and "localmind-vault[semantic] @ git+https" in index[1]
     assert sem[0] and "unavailable" in sem[1]
 
 
@@ -636,7 +636,7 @@ def test_cli_serve_explains_missing_extra(monkeypatch, tmp_path: Path):
 
     monkeypatch.setitem(sys.modules, "localmind.mcp_server", None)
     r = CliRunner().invoke(app, ["serve"])
-    assert r.exit_code == 1 and 'pip install "localmind[mcp]"' in r.stderr
+    assert r.exit_code == 1 and 'pip install "localmind-vault[mcp] @ git+https' in r.stderr
 
 
 def test_network_guard_is_active_control(tmp_path: Path):

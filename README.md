@@ -16,8 +16,8 @@ machine, and give any agent cited evidence from them.
 
 </div>
 
-> **Status:** alpha. The current development version is `0.1.1`. LocalMind is **not on PyPI**; you install it from this
-> repository.
+> **Status:** alpha. The current version is `0.1.1`. LocalMind is **not on PyPI**; you install it from this repository.
+> Its package name is `localmind-vault`. The PyPI project called `localmind` is unrelated.
 
 LocalMind turns PDFs, Office documents, notes, spreadsheets and screenshots into a private, searchable vault.
 When an AI agent needs to know what you saved, LocalMind returns verbatim excerpts with exact citations (page,
@@ -127,8 +127,15 @@ You need Python 3.11, 3.12 or 3.13. LocalMind is not on PyPI, so install it from
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate        macOS/Linux: source .venv/bin/activate
-pip install "git+https://github.com/vatsaltank28/LocalMind"
+pip install "localmind-vault @ git+https://github.com/vatsaltank28/LocalMind"
 ```
+
+The package is called `localmind-vault`; the command and the Python import are both `localmind`.
+
+- **Upgrading from `0.1.0`:** the package used to be called `localmind`, so run `pip uninstall localmind` *before*
+  installing. Your vault is not touched.
+- **Don't install the PyPI project called `localmind`** in the same environment. It is unrelated, but uses the same
+  command and import name, so each would overwrite the other.
 
 Create the vault, add files, and ask:
 
@@ -142,7 +149,7 @@ localmind ask "What did I save about TCP?"      # a cited evidence pack for a qu
 Add `--format json` to any data command for scripts and agents. On Windows, quote paths such as
 `"D:\Notes\networking.pdf"`.
 
-**Optional extras.** Combine them as needed, for example `pip install "localmind[ocr,mcp] @ git+https://github.com/vatsaltank28/LocalMind"`:
+**Optional extras.** Combine them as needed, for example `pip install "localmind-vault[ocr,mcp] @ git+https://github.com/vatsaltank28/LocalMind"`:
 
 | Extra | Adds | Also needs |
 |---|---|---|

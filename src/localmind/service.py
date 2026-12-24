@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from localmind.errors import LocalMindError
+from localmind.errors import LocalMindError, install_command
 from localmind.extractors import supported_extensions
 from localmind.vault import Vault
 
@@ -63,7 +63,7 @@ def run_checks() -> list[Check]:
                         detail=why if ok else f"not available: {why}"))
     ok, why = semantic_available()
     checks.append(Check(status="ok" if ok else "optional-missing", name="Semantic search (optional)",
-                        detail="fastembed installed" if ok else 'not installed: pip install "localmind[semantic]"'))
+                        detail="fastembed installed" if ok else f"not installed: {install_command('semantic')}"))
     return checks
 
 

@@ -53,4 +53,4 @@ A report showing that one of these is worse than documented is welcome.
 
 ## Supported versions
 
-The first release is `0.1.0`. Security fixes are made on the `main` branch.
+The current version is `0.1.1`. Security fixes are made on the `main` branch.
