@@ -8,6 +8,10 @@ Dates on the development phases are Git commit dates.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.1] - release date to be set
+
 - Security: the minimum Pillow version is now 13.0.0 (was 10.3). CI temporarily ignores one Pillow advisory that
   has no patched release yet, CVE-2026-137940; LocalMind does not use the affected `ImageMath` module. See
   [docs/security.md](docs/security.md#accepted-dependency-vulnerabilities-temporary).
@@ -26,6 +30,9 @@ Dates on the development phases are Git commit dates.
 - Added regression coverage for OCR confidence and query-term transparency in retrieved evidence.
 
 - Fixed a Windows vault-path check that could reject valid paths when `Path.resolve()` returned an extended-length path during concurrent file replacement. Drive and UNC path spellings are normalised for comparison while symlink resolution and outside-vault rejection remain intact.
+- Fixed concurrent imports into one vault from separate processes: an older collection manifest (`collection.json`)
+  could overwrite a newer one, and on Windows the import could fail with a permission error. Manifest writes now
+  take turns through a lock file in the vault.
 - One `Vault` instance can now be shared safely between threads: every use of its database connection is
   serialised, so threads no longer interleave statements or see each other's uncommitted changes.
 - A transaction whose commit fails is now rolled back instead of being left open for later statements to join.
