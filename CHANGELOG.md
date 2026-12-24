@@ -13,8 +13,12 @@ Dates on the development phases are Git commit dates.
   [docs/security.md](docs/security.md#accepted-dependency-vulnerabilities-temporary).
 - `ask` ranks the newest edition first when a question asks for the current or latest value, using the document ID
   or title and the version or date that the files state. The result says when this happened.
-- Fixed false "same passage also in" notes: passages from different documents that differ in a number or a
-  negation, or that share only a title, are no longer reported as the same.
+- Fixed duplicate detection hiding passages that only look alike. It used to accept 90% shared words, so passages
+  differing in one word, number or sign could be merged, within a document too. A passage is now suppressed only
+  when its words, numbers and symbols are repeated in the same order, ignoring formatting. The exceptions are headings
+  and PDF tables that the same document's evidence already shows. Reworded copies are now all shown. See
+  [docs/retrieval.md](docs/retrieval.md#how-ranking-works) for what counts as formatting and the known limits.
+- A shared title alone no longer produces an "also in" note.
 - Markdown evidence is shorter: attributes that can be inferred are left out. JSON output keeps every field.
 - Retrieval evidence now exposes per-excerpt query coverage, matched and missing query terms, and optional OCR confidence.
 - Reuse the candidate token set when computing evidence metadata, avoiding duplicate tokenization. Older vault sections without confidence remain supported.

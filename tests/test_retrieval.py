@@ -38,8 +38,9 @@ Static generation caches pages at build time.
     "vue.txt": ("tech", """Vue overview. Computed properties cache derived values; this shared paragraph about caching
 derived values between renders appears in two documents on purpose.
 """),
-    "copy.txt": ("tech", """Copied notes overview. Computed properties cache derived values; this shared paragraph about
-caching derived values between renders appears in two documents on purpose.
+    "copy.txt": ("tech", """Vue overview. Computed properties cache
+derived values; this shared paragraph about caching derived values
+between renders appears in two documents on purpose.
 """),
     "databases.md": ("college", """# Database concepts overview
 
@@ -89,7 +90,7 @@ def test_search_across_at_least_five_documents(corpus: Vault):
     r = search(corpus, "overview", mode="full")
     assert r.totals.matching_documents == 6
     assert len({d.document_id for d in r.documents}) == len(r.documents)  # grouped: one entry per document
-    # vue.txt and copy.txt share a paragraph: one is listed, the other is named in also_in
+    # copy.txt is vue.txt with other line breaks: one is listed, the other is named in also_in
     assert len(r.documents) == 5
     assert any(x.also_in for d in r.documents for x in d.excerpts)
 

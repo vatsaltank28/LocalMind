@@ -15,6 +15,7 @@ from typing import Any
 
 from localmind.errors import LocalMindError
 from localmind.models import SourceRef
+from localmind.retrieval.duplicates import Comparable, contains, has_all_items, has_run
 from localmind.retrieval.models import (
     MODES,
     Budget,
@@ -39,16 +40,6 @@ from localmind.vault.store import Vault
 
 RRF_K = 60
 SEMANTIC_MIN_COSINE = 0.5  # below this, bge-small matches are usually unrelated (heuristic, see docs)
-DUP_CONTAINMENT = 0.9  # ≥90% of one section's distinct words inside the other counts as the same passage
-NEAR_COPY_REVERSE = 0.8  # between documents, the shown passage must also be mostly inside the suppressed one
-# Two passages from different documents that differ in one of these never count as the same passage.
-_DECISIVE = frozenset([
-    "no", "not", "never", "none", "without", "cannot", "except", "zero", "one", "two", "three", "four", "five",
-    "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
-    "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty",
-    "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "first", "second", "third",
-    "half", "double",
-])
 EXCERPT_OVERHEAD = 60  # chars counted per excerpt for its citation line
 MIN_SHRUNK_EXCERPT = 120
 NEWER_MIN_RATIO = 0.75  # a newer edition is moved up only if it matches nearly as well as the older one
@@ -66,7 +57,6 @@ class _Cand:
     score: float = 0.0
     row: Any = None
     toks: set[str] = field(default_factory=set)
-    seq: str = ""  # the section's words in order, space-delimited, to test verbatim containment
     also_in: list[str] = field(default_factory=list)
 
 
@@ -244,7 +234,6 @@ def _retrieve(vault: Vault, pq: ParsedQuery, opts: RetrievalOptions, raw: str,
         toks = tokens(text)  # once per candidate
         c.toks = set(toks)
         joined = " ".join(toks)
-        c.seq = f" {joined} "
         hits = sum(1 for w in pq.terms if w in c.toks) + sum(1 for p in pq.phrases if p in joined)
         c.coverage = hits / max(1, len(pq.terms) + len(pq.phrases)) if words else 0.0
     if match_used == "all" and opts.match == "all":
@@ -364,39 +353,37 @@ def _prefer_newer_editions(vault: Vault, cands: dict[int, _Cand]) -> str | None:
     return f"newer edition ranked first, by its stated version or date: {', '.join(moved)}"
 
 
-def _same_passage(c: _Cand, k: _Cand) -> bool:
-    """Is ``c`` (from another document) the same passage as ``k``, or word for word a part of it?
+def _already_shown(c: _Cand, k: _Cand, forms: dict[int, Comparable]) -> bool:
+    """Is ``c`` the same piece of the same document as something in ``k``, extracted twice?
 
-    Two versions of a report share almost every word and differ in the one number that matters, so near-copies
-    count only when they agree on every number and negation.
+    That is a heading printed in the reference of a passage under it, or a heading or table that a PDF page's own
+    text has once more. Here the two are one piece of the file, so nothing said by the author can be lost.
     """
-    if c.toks <= k.toks and c.seq in k.seq:
+    cref, kref = json.loads(c.row["ref"]), json.loads(k.row["ref"])
+    path = cref.get("heading_path") or []
+    if c.row["kind"] == "heading" and path and (kref.get("heading_path") or [])[:len(path)] == path:
         return True
-    shared = len(c.toks & k.toks)
-    if shared / len(c.toks) < DUP_CONTAINMENT or shared / len(k.toks) < NEAR_COPY_REVERSE:
+    if c.row["file_type"] != "pdf" or cref != kref:
         return False
-    return not any(w in _DECISIVE or any(ch.isdigit() for ch in w) for w in c.toks ^ k.toks)
+    if (c.row["kind"], k.row["kind"]) == ("heading", "text"):
+        return has_run(forms[k.chunk_id], forms[c.chunk_id])
+    if {c.row["kind"], k.row["kind"]} != {"table", "text"}:
+        return False
+    table, page = (c, k) if c.row["kind"] == "table" else (k, c)
+    return has_all_items(forms[page.chunk_id], forms[table.chunk_id])
 
 
 def _dedupe(ordered: list[_Cand]) -> tuple[list[_Cand], int]:
+    forms = {c.chunk_id: Comparable(c.row["text"]) for c in ordered}
     kept: list[_Cand] = []
     dropped = 0
     for c in ordered:
         dup_of = None
-        if c.toks:
-            for k in kept:
-                same_doc = c.row["document_id"] == k.row["document_id"] and c.row["version"] == k.row["version"]
-                if same_doc:
-                    # A better-ranked section that is itself contained in this one (e.g. a PDF table repeated
-                    # in its page text) also makes this one redundant.
-                    shared = len(c.toks & k.toks)
-                    duplicate = (shared / len(c.toks) >= DUP_CONTAINMENT
-                                 or (bool(k.toks) and shared / len(k.toks) >= DUP_CONTAINMENT))
-                else:
-                    duplicate = _same_passage(c, k)
-                if duplicate:
-                    dup_of = k
-                    break
+        for k in kept:
+            same_doc = c.row["document_id"] == k.row["document_id"] and c.row["version"] == k.row["version"]
+            if contains(forms[k.chunk_id], forms[c.chunk_id]) or (same_doc and _already_shown(c, k, forms)):
+                dup_of = k
+                break
         if dup_of is None:
             kept.append(c)
             continue

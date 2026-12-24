@@ -36,7 +36,7 @@ Each excerpt has:
 - `similarity` (the absolute cosine, semantic search only)
 - `start` and `end` within the stored section
 - `context` (the nearest heading, in detailed and full modes)
-- `also_in` (other documents containing this passage, a near-identical copy, or part of it)
+- `also_in` (other documents containing this passage, or whole sentences of it, apart from formatting)
 
 The result also carries:
 - `interpreted.recency`: set when a newer edition was moved ahead of an older one (see below)
@@ -85,11 +85,21 @@ never claims an exact count.
      have the same title, and both state a `Version:` or both state an ISO `Date:` (or `Effective:`, `Updated:`).
    - The newer file must score at least 75% of the older one by itself. The older one is still listed.
    - The version and date are what the file says about itself. LocalMind does not verify them.
-5. **Duplicate suppression.** Within one document, a section is suppressed when ≥90% of its distinct words
-   appear in a better-ranked section or the other way round, which catches a PDF table repeated in its page
-   text. Between documents, a passage is suppressed only when it is contained word for word, or is a near-copy
-   that agrees on every number and negation. Those documents are named in `also_in`, except when only a
-   heading matched. A near-copy can still differ in another word, such as a name.
+5. **Duplicate suppression.** A passage is suppressed only when a better-ranked one repeats it: the same words,
+   numbers and symbols in the same order, either as the whole passage or as whole sentences of it. There is no
+   similarity threshold, so passages that differ in one word ("does" / "doesn't", "once" / "twice") are both kept.
+   - **Ignored as formatting:** spacing and line breaks, common Markdown marks, bullets, quotation marks,
+     hyphens, and punctuation such as commas and full stops. These marks still count in the cases LocalMind
+     recognises as meaningful, such as `-5`, `1.5`, `(500)`, `6'` and `C#`. Letter case always counts.
+   - **Known limits:** a difference made only by an ignored mark is not seen ("Stop, Tomas" / "Stop Tomas").
+     Sentences are found by their punctuation, so an abbreviation can look like a sentence end. A repeated
+     sentence can mean something else in its new surroundings. Reworded copies are not detected and are all shown.
+   - **PDF tables:** a table and the text of its own page are treated as repeats when the page text has every
+     item of the table, in any order. Only the better-ranked one is returned, so if that is the table, other
+     text on the page may be left out. Read the whole document when that matters.
+   - **Headings:** a heading is left out when a passage under it is shown, because the passage's reference already
+     includes it, or when the text of the same PDF page has it.
+   - Other documents that repeat a passage are named in `also_in`, except when only a heading matched.
 6. **Grouping.** Sections are grouped per document (and per version). Documents are ordered by their
    best section.
 

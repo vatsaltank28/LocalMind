@@ -90,7 +90,7 @@ class Excerpt(BaseModel):
     context: str | None = Field(default=None, description="Nearest preceding heading, in detailed/full modes.")
     also_in: list[str] = Field(
         default_factory=list,
-        description="Other documents containing this passage (or a near-identical copy), or part of it."
+        description="Other documents containing this passage, or whole sentences of it, apart from formatting."
     )
     similarity: float | None = Field(
         default=None, description="Raw cosine similarity to the query (semantic/hybrid); absolute, unlike relevance."
