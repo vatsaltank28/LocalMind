@@ -27,7 +27,7 @@ from rich.table import Table
 
 from localmind import __version__
 from localmind.config import DEFAULT_CONFIG, Settings, load_settings, resolve_home
-from localmind.errors import LocalMindError
+from localmind.errors import LocalMindError, install_command
 from localmind.extractors import supported_extensions
 
 TAGLINE = "Your files. Your memory. Any AI."
@@ -118,7 +118,7 @@ def fail(msg: str, fmt: Fmt = Fmt.text, hint: str | None = None, code: int = 1) 
     else:
         err().print(f"[bold red]Error:[/] {escape(msg)}")
         if hint:
-            err().print(f"[dim]{escape(hint)}[/]")
+            err().print(f"[dim]{escape(hint)}[/]", soft_wrap=True)  # a wrapped command cannot be copied
     raise typer.Exit(code)
 
 
@@ -497,7 +497,7 @@ def index(download: Annotated[bool, typer.Option("--download", help="Allow downl
 
     ok, why = semantic_available()
     if not ok:
-        fail(f"Semantic search is not installed ({why}).", fmt, 'Install it with: pip install "localmind[semantic]"')
+        fail(f"Semantic search is not installed ({why}).", fmt, f"Install it with: {install_command('semantic')}")
     v = open_vault(fmt)
     note("Embedding sections locally…" + (" (model download allowed)" if download else ""))
     with guard(fmt):
@@ -793,7 +793,7 @@ def serve(allow_dir: Annotated[list[Path] | None, typer.Option(
     try:
         from localmind.mcp_server import serve as run_server
     except ImportError:
-        fail('The MCP server needs the optional "mcp" extra.', hint='Install it with: pip install "localmind[mcp]"')
+        fail('The MCP server needs the optional "mcp" extra.', hint=f"Install it with: {install_command('mcp')}")
     run_server(_state["home"], [str(d) for d in allow_dir] if allow_dir else None,
                [str(d) for d in allow_write_dir] if allow_write_dir else None)
 

@@ -12,6 +12,10 @@ Nothing yet.
 
 ## [0.1.1] - release date to be set
 
+- **The Python package is now called `localmind-vault`** (was `localmind`), because an unrelated project has that name
+  on PyPI. The `localmind` command and `import localmind` are unchanged. When upgrading from 0.1.0, run
+  `pip uninstall localmind` before installing. LocalMind is not on PyPI; install commands and error messages now
+  name this repository.
 - Security: the minimum Pillow version is now 13.0.0 (was 10.3). CI temporarily ignores one Pillow advisory that
   has no patched release yet, CVE-2026-137940; LocalMind does not use the affected `ImageMath` module. See
   [docs/security.md](docs/security.md#accepted-dependency-vulnerabilities-temporary).

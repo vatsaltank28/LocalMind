@@ -3,7 +3,8 @@ requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [project]
-name = "localmind"
+# The PyPI name "localmind" belongs to an unrelated project. The import package and the command stay "localmind".
+name = "localmind-vault"
 version = "0.1.1"
 description = "Your files. Your memory. Any AI. Local-first file extraction and knowledge vault for AI agents."
 readme = "README.md"
@@ -54,8 +55,8 @@ semantic = ["fastembed>=0.5", "numpy>=1.26"]
 # MCP server for AI agents (local stdio). The SDK brings a web stack, so it is not part of the core.
 mcp = ["mcp>=2.3,<3"]
 dev = [
-  "localmind[ocr]",
-  "localmind[mcp]",
+  "localmind-vault[ocr]",
+  "localmind-vault[mcp]",
   "pytest>=8",
   "ruff>=0.5",
   "mypy>=1.10",

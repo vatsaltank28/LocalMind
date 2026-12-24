@@ -19,7 +19,7 @@
     "MPL-2.0": "Weak, file-level copyleft. Approved only for unmodified use as a dependency (certifi, pathspec, tqdm); modifying those files would require publishing the changes under MPL-2.0."
   },
   "self": [
-    "localmind"
+    "localmind-vault"
   ],
   "packages": {
     "annotated-doc": {

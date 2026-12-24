@@ -118,7 +118,7 @@ document's; and the collection when it is `default`. JSON has every field.
 ## Semantic and hybrid search (optional)
 
 ```bash
-pip install "localmind[semantic]"
+pip install "localmind-vault[semantic] @ git+https://github.com/vatsaltank28/LocalMind"
 ```
 
 ```python

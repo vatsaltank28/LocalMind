@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from localmind.errors import DependencyMissingError
+from localmind.errors import DependencyMissingError, install_command
 from localmind.vault.store import Vault
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"  # MIT licence; ~67 MB quantised ONNX
@@ -36,7 +36,7 @@ def semantic_available() -> tuple[bool, str]:
         import fastembed  # noqa: F401
         import numpy  # noqa: F401
     except ImportError:
-        return False, "semantic search is not installed (pip install 'localmind[semantic]')"
+        return False, f"semantic search is not installed ({install_command('semantic')})"
     return True, "ok"
 
 

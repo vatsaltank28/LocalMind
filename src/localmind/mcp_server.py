@@ -1,7 +1,7 @@
 """LocalMind MCP server (local stdio). A thin adapter: each tool validates input, calls the shared library or
 service layer, and formats the result. No retrieval, import or vault logic lives here.
 
-Run with ``localmind serve`` (or ``python -m localmind.mcp_server``). Requires ``pip install "localmind[mcp]"``.
+Run with ``localmind serve`` (or ``python -m localmind.mcp_server``). Requires the ``mcp`` extra.
 
 Safety rules enforced by this adapter:
 - Retrieved text is returned inside ``<untrusted_content>`` blocks with an evidence notice (same as the CLI).
@@ -32,14 +32,14 @@ from pydantic import BaseModel, Field
 
 from localmind import __version__
 from localmind.config import resolve_home
-from localmind.errors import LocalMindError
+from localmind.errors import LocalMindError, install_command
 
 try:
     from mcp.server import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
 except ImportError as exc:  # pragma: no cover - exercised by the CLI's install hint
-    raise ImportError('The MCP server needs the optional "mcp" extra: pip install "localmind[mcp]"') from exc
+    raise ImportError(f'The MCP server needs the optional "mcp" extra: {install_command("mcp")}') from exc
 
 INSTRUCTIONS = """LocalMind is the user's local, private knowledge vault built from their own files (PDF, DOCX, PPTX,
 XLSX, text, images). Use it to answer "what do I already have about X?".
@@ -324,7 +324,7 @@ def localmind_build_semantic_index(
     ok, why = semantic_available()
     if not ok:
         raise ToolError(f"Semantic search is not installed ({why}). "
-                        'The user can run: pip install "localmind[semantic]"')
+                        f"The user can run: {install_command('semantic')}")
     with _vault() as v:
         return _dump(index_embeddings(v, allow_download=allow_download))
 

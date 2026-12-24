@@ -215,9 +215,9 @@ jobs:
           }
           set +e
           check core "$wheel" --expect-no-mcp
-          check ocr "localmind[ocr] @ $uri" ""
-          check semantic "localmind[semantic] @ $uri" ""
-          check mcp "localmind[mcp] @ $uri" --expect-mcp
+          check ocr "localmind-vault[ocr] @ $uri" ""
+          check semantic "localmind-vault[semantic] @ $uri" ""
+          check mcp "localmind-vault[mcp] @ $uri" --expect-mcp
           check sdist "$sdist" --expect-no-mcp
           if [ -n "$failed" ]; then
             echo "Failed checks:$failed"

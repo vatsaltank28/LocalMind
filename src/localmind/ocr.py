@@ -16,6 +16,8 @@ from typing import Any
 
 from PIL import Image
 
+from localmind.errors import install_command
+
 _WINDOWS_DEFAULTS = (
     r"C:\Program Files\Tesseract-OCR\tesseract.exe",
     r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
@@ -70,7 +72,7 @@ def ocr_status() -> tuple[bool, str]:
     try:
         import pytesseract  # noqa: F401
     except ImportError:
-        return False, "pytesseract is not installed (pip install 'localmind[ocr]')"
+        return False, f"pytesseract is not installed ({install_command('ocr')})"
     if find_tesseract() is None:
         return False, "the Tesseract program was not found (see docs/supported-formats.md, 'OCR setup')"
     return True, "ok"

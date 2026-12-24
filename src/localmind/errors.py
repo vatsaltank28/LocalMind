@@ -3,6 +3,14 @@
 from __future__ import annotations
 
 
+def install_command(extra: str) -> str:
+    """The command that adds an optional extra.
+
+    It names the repository because the PyPI project called "localmind" is unrelated to this one.
+    """
+    return f'pip install "localmind-vault[{extra}] @ git+https://github.com/vatsaltank28/LocalMind"'
+
+
 class LocalMindError(Exception):
     """Base class for all LocalMind errors."""
 

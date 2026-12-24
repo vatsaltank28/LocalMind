@@ -169,7 +169,7 @@ def main() -> int:
 
         if a.expect_no_mcp:
             p = run(["serve"], env, expect=1)
-            assert "localmind[mcp]" in p.stderr, p.stderr
+            assert "localmind-vault[mcp]" in p.stderr, p.stderr
         if a.expect_mcp:
             mcp_check(localmind() + ["serve", "--allow-dir", str(note.parent)], env, a.artifacts)
     print("smoke test passed")
