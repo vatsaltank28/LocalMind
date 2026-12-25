@@ -10,7 +10,7 @@ Dates on the development phases are Git commit dates.
 
 Nothing yet.
 
-## [0.1.1] - release date to be set
+## [0.1.1] - 2026-12-25
 
 - **The Python package is now called `localmind-vault`** (was `localmind`), because an unrelated project has that name
   on PyPI. The `localmind` command and `import localmind` are unchanged. When upgrading from 0.1.0, run
